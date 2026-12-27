@@ -187,16 +187,27 @@ function seekSource() {
 }
 // drugi predvajalnik vnaprej poisce zacetek naslednjega odseka, da pri preklopu ni cakanja
 let activeEl = null, playingItem = null, hold = null, held_ = new Set();
+// naslednji odsek se poisce vnaprej in tik pred rezom ze tece (utisan), zato ob preklopu ni zagona
+const PRE = .6;
+let standby = null;
 function prepare(i) {
+  standby = null;
   const n = layout.items[layout.items.indexOf(i) + 1];
   if (!n || joined(i, n)) return;
-  const s = sources[n.c.src];
-  s.alt.pause(); s.alt.currentTime = n.p.times[0];
+  const v = sources[n.c.src].alt, target = n.p.times[0], rate = n.p.rates[0] || 1;
+  v.pause(); v.currentTime = Math.max(0, target - PRE * rate);
+  standby = {v, target, rate};
+}
+function preroll(left) {
+  if (!standby) return;
+  const {v, target, rate} = standby;
+  if (!v.paused || v.seeking || v.readyState < 2 || left > (target - v.currentTime) / rate) return;
+  v.muted = true; v.playbackRate = rate; v.play().catch(() => {});
 }
 const joined = (a, b) => a.c.src === b.c.src && Math.abs(a.c.b - b.c.a) < .05;
 function startItem(i, at) {
   const s = sources[i.c.src], target = i.p.times[clamp(Math.floor(at * PFPS), 0, i.p.times.length - 1)];
-  const ready = !s.alt.seeking && s.alt.readyState >= 2 && Math.abs(s.alt.currentTime - target) < .08;
+  const ready = !s.alt.seeking && s.alt.readyState >= 2 && Math.abs(s.alt.currentTime - target) < .35;
   if (ready) [s.el, s.alt] = [s.alt, s.el];
   activeEl?.pause(); activeEl = s.el; current = s; playingItem = i; hold = null; held_ = new Set(i.p.holds.filter(h => h[1] <= at * PFPS).map(h => h[0]));
   if (!ready) s.el.currentTime = target;
@@ -212,7 +223,7 @@ function play() {
   if (music) { music.el.currentTime = (P.mstart + T) % (music.el.duration || 1); music.el.volume = Math.min(1, P.mvol / 100); music.el.play().catch(() => {}); }
   setPlayIcon();
 }
-function stop() { playing = false; hold = null; activeEl?.pause(); current?.el.pause(); music?.el.pause(); setPlayIcon(); }
+function stop() { playing = false; hold = null; standby = null; for (const s of sources) { s.el.pause(); s.alt.pause(); } music?.el.pause(); setPlayIcon(); }
 function follow() {
   const i = playingItem, s = sources[i.c.src], cur = s.el.currentTime, times = i.p.times;
   if (hold) {
@@ -229,10 +240,11 @@ function follow() {
     return startItem(n, 0);
   }
   if (s.el.seeking) return;
+  preroll((i.c.b - .05 - cur) / (s.el.playbackRate || 1));
   let lo = 0, hi = times.length - 1;
   while (lo < hi) { const m = (lo + hi + 1) >> 1; if (times[m] <= cur) lo = m; else hi = m - 1; }
   const h = i.p.holds.find(h => !held_.has(h[0]) && lo >= h[0]);
-  if (h) { held_.add(h[0]); hold = {k0: h[0], k1: h[1], at: performance.now()}; s.el.pause(); T = i.start + h[0] / PFPS; return; }
+  if (h) { held_.add(h[0]); hold = {k0: h[0], k1: h[1], at: performance.now()}; s.el.pause(); standby?.v.pause(); T = i.start + h[0] / PFPS; return; }
   T = i.start + lo / PFPS;
   if (i.p.rates[lo] && s.el.playbackRate !== i.p.rates[lo]) s.el.playbackRate = i.p.rates[lo];
 }

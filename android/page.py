@@ -61,7 +61,7 @@ navs=('<nav class=ed id=nav-main>'+f'<label class=navfile>{svg("add")}Add<input 
  '<nav class=ed id=nav-clip hidden>'+tool('back','back','Back')+'<hr>'+tool('split2','split','Split')+tool('del','del','Delete')+tool('dup','dup','Copy')+tab('speed','speed','Speed')+tab('volume','volume','Volume')+tool('left','left','Earlier')+tool('right','right','Later')+'</nav>\n'
  '<nav class=ed id=nav-text hidden>'+tool('back2','back','Back')+'<hr>'+tool('tedit','text','Edit')+tool('tdup','dup','Copy')+tool('tdel','del','Delete')+'</nav>\n')
 style+='#bar #zin,#bar #zout{font-size:24px;line-height:1;padding:4px 10px}\nnav .navfile{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:66px;font-size:11px;padding:8px 4px;text-transform:uppercase;letter-spacing:.04em}'
-home=re.sub(r'version \d+','version 16',home)
+home=re.sub(r'version \d+','version 17',home)
 page=('<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,user-scalable=no"><title>KillReel</title>\n<style>'+style+'</style>\n'
 '<header class=ed><button id=close aria-label="Close">'+svg('back')+'</button><button id=go>Export</button></header>\n'+home+
 '<p id=status></p>\n<div id=stage class=ed><canvas id=view></canvas></div><div id=pool></div>\n'
