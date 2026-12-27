@@ -1,4 +1,4 @@
-<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Claude Video</title>
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>KillReel</title>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 :root{--bg:#111110;--s:#1b1b19;--s2:#262623;--line:#34342f;--tx:#ece9e2;--mu:#98948a;--ac:#f2b33d}
@@ -31,10 +31,10 @@ nav button{background:none;display:flex;flex-direction:column;align-items:center
 #meter{width:100%;max-width:280px;height:4px;background:var(--s2)}#fill{height:100%;width:0;background:var(--ac)}#eta{color:var(--mu);font-size:13px;min-height:18px}#over p{margin:0;color:var(--mu);font-size:12px}
 </style>
 <header class=ed><button id=close aria-label="Zapri"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button id=go>Izvozi</button></header>
-<div id=home><h1>Claude Video</h1><p class=sub>Montaža posnetkov iz iger, kar na telefonu.</p>
+<div id=home><h1>KillReel</h1><p class=sub>Montaža posnetkov iz iger, kar na telefonu.</p>
 <ul class=tips><li><svg viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M8 8H4v8h4M16 8h4v8h-4"/></svg><div><b>Reži</b><span>Razreži posnetek in vrzi ven, kar ne rabiš.</span></div></li><li><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/></svg><div><b>Poišči kille</b><span>Enkrat obkroži napis, ostale najde sam.</span></div></li><li><svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="1.5"/><path d="M3 8v8M21 8v8"/></svg><div><b>Objavi</b><span>Pokončno za TikTok in Shorts ali ležeče za YouTube.</span></div></li></ul>
 <label id=new>Izberi video<input type=file id=file accept="video/*"></label>
-<div class=foot><span>različica 8</span><button id=upd>Preveri posodobitve</button></div></div>
+<div class=foot><span>različica 9</span><button id=upd>Preveri posodobitve</button></div></div>
 <p id=status></p>
 <div id=stage class=ed><video id=v playsinline preload=auto></video></div>
 <div id=bar class=ed><span id=time></span><span><button id=play aria-label="Predvajaj"><svg viewBox="0 0 24 24"><path d="M7 5v14l12-7z"/></svg></button><button id=undo aria-label="Razveljavi"><svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5"/><path d="M4 12h10a6 6 0 0 1 6 6"/></svg></button></span></div>

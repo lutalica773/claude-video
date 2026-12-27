@@ -301,7 +301,7 @@ async function exportVideo(list, suffix, label) {
     await out.finalize();
   } catch (e) { await out.cancel().catch(() => {}); native?.abort(); throw e; }
   const name = 'video_' + new Date().toISOString().replace(/\D/g, '').slice(0, 14) + suffix + '.mp4';
-  if (native) { const err = native.finish(name); if (err) throw new Error(err); return 'Shranjeno v Galerijo (Movies/ClaudeVideo): ' + name; }
+  if (native) { const err = native.finish(name); if (err) throw new Error(err); return 'Shranjeno v Galerijo (Movies/KillReel): ' + name; }
   const buf = new Uint8Array(Math.max(...chunks.map(c => c.p + c.d.length))); chunks.forEach(c => buf.set(c.d, c.p));
   window.result = new Blob([buf], {type: 'video/mp4'}); (window.results ||= []).push(window.result);
   return 'Izvoženo (' + (buf.length / 1e6).toFixed(1) + ' MB)';
@@ -312,7 +312,7 @@ $('go').onclick = async () => {
     if ($('each').checked && segs.length > 1) {
       const list = [...segs];
       for (let i = 0; i < list.length; i++) await exportVideo([list[i]], '_' + (i + 1), 'Video ' + (i + 1) + '/' + list.length + ' · ');
-      status('Shranjenih videov: ' + list.length + (native ? ' (Galerija, Movies/ClaudeVideo)' : ''));
+      status('Shranjenih videov: ' + list.length + (native ? ' (Galerija, Movies/KillReel)' : ''));
     } else status(await exportVideo(segs, '', ''));
   } catch (e) { status('Napaka: ' + e.message); }
   idle();

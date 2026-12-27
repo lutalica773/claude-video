@@ -14,7 +14,7 @@ import java.net.URL;
 
 public class Main extends Activity {
     private static final String SOURCE = "https://raw.githubusercontent.com/lutalica773/claude-video/main/";
-    private static final int WEB = 6;   // razlicica vgrajene strani
+    private static final int WEB = 9;   // razlicica vgrajene strani
     private WebView web;
     private ValueCallback<Uri[]> picker;
     private RandomAccessFile out;
@@ -177,7 +177,7 @@ public class Main extends Activity {
                 ContentValues v = new ContentValues();
                 v.put("_display_name", name);
                 v.put("mime_type", "video/mp4");
-                v.put("relative_path", "Movies/ClaudeVideo");
+                v.put("relative_path", "Movies/KillReel");
                 uri = getContentResolver().insert(Uri.parse("content://media/external/video/media"), v);
                 InputStream in = new FileInputStream(temp);
                 OutputStream os = getContentResolver().openOutputStream(uri);
