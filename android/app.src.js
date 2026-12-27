@@ -68,7 +68,8 @@ $('play').onclick = v.onclick = () => {
   if (i < 0) { i = 0; v.currentTime = segs[0][0]; }
   playing = i; v.playbackRate = +$('speed').value; v.play();
 };
-v.onplay = () => $('play').innerHTML = '&#10074;&#10074;'; v.onpause = () => $('play').innerHTML = '&#9654;';
+const icon = d => `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;
+v.onplay = () => $('play').innerHTML = icon('M7 5h3v14H7zM14 5h3v14h-3z'); v.onpause = () => $('play').innerHTML = icon('M7 5v14l12-7z');
 const seek = e => { const r = $('tl').getBoundingClientRect(); v.pause(); v.currentTime = Math.min(dur, Math.max(0, (e.clientX - r.left) / r.width * dur)); const i = segs.findIndex(([a, b]) => v.currentTime >= a && v.currentTime <= b); if (i >= 0 && i !== sel) { sel = i; draw(); } };
 $('tl').onpointerdown = e => { $('tl').setPointerCapture(e.pointerId); seek(e); };
 $('tl').onpointermove = e => { if (e.buttons) seek(e); };
@@ -318,7 +319,8 @@ $('go').onclick = async () => {
 };
 
 // posodobitve z racunalnika
-window.updated = msg => { if (msg) status(msg); else location.reload(); };
+const NICE = {'Imas najnovejso razlicico.': 'Imaš najnovejšo različico.', 'Posodobitev ni uspela. Preveri internetno povezavo.': 'Posodobitev ni uspela. Preveri internet.'};
+window.updated = msg => { if (msg) status(NICE[msg] || msg); else location.reload(); };
 if (native?.ready) native.ready();
 // shramba lahko manjka, zato nikoli ne sme povzrociti napake
 const store = {get: k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, set: (k, val) => { try { localStorage.setItem(k, val); } catch (e) {} }};
