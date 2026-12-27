@@ -11,7 +11,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // ---------------- projekt ----------------
 const sources = [];   // {file, name, el, input, vt, at, t0, dur, w, h, thumbs}
-const blank = () => ({clips: [], texts: [], moments: {}, format: 'orig', look: 'none', trans: 'none', zoom: false, slow: false, shake: false, mvol: 30, sfx: 'none', flash: false, mstart: 0, duck: false, mfade: true, sharp: 100, bright: 100, sat: 100});
+const blank = () => ({clips: [], texts: [], moments: {}, format: 'orig', look: 'none', trans: 'none', zoom: false, slow: false, shake: false, mvol: 30, sfx: 'none', flash: false, mstart: 0, duck: false, mfade: true, sharp: 100, bright: 100, sat: 100, ramp: false, freeze: false, panx: 50, inset: null, insetPos: 'top'});
 let P = blank(), undoStack = [], redoStack = [], nextId = 1;
 let T = 0, playing = false, sel = null, pps = 40, busy = false, cancel = false, music = null;
 window.project = () => P;
@@ -27,15 +27,19 @@ function restore(from, to) { if (!from.length) return; to.push(snap()); P = JSON
 // za vsako izhodno sliko: cas v izvirniku in povecava ob oznacenih trenutkih
 function plan(c, fps) {
   const times = [], rates = [], zooms = [], marks = P.moments[c.src] || [];
-  let t = c.a;
+  let t = c.a, holds = [], done = new Set();
   while (t < c.b - .5 / fps * c.speed) {
     const m = marks.find(m => t >= m - 1 && t <= m + .8), near = m !== undefined;
-    const rate = P.slow && near ? c.speed * .5 : c.speed;
+    let rate = P.slow && near ? c.speed * .5 : c.speed;
+    if (P.ramp) { if (marks.some(m => t >= m - .6 && t < m + .5)) rate = c.speed * .4; else if (marks.some(m => t >= m - 2.5 && t < m - .6)) rate = c.speed * 2; else rate = c.speed; }
     const k = near ? clamp(Math.min((t - m + 1) / .3, (m + .8 - t) / .3), 0, 1) : 0;
-    times.push(t); rates.push(rate); zooms.push({z: P.zoom ? 1 + .18 * k : 1, s: P.shake ? k : 0});
+    const fx = {z: P.zoom ? 1 + .18 * k : 1, s: P.shake ? k : 0};
+    const hit = P.freeze ? marks.find(m => !done.has(m) && t >= m && t < m + rate / fps) : undefined;
+    if (hit !== undefined) { done.add(hit); const n = Math.round(.6 * fps); holds.push([times.length, times.length + n]); for (let j = 0; j < n; j++) { times.push(t); rates.push(0); zooms.push({z: fx.z + .12 * j / n, s: 0}); } }
+    times.push(t); rates.push(rate); zooms.push(fx);
     t += rate / fps;
   }
-  return {times, rates, zooms};
+  return {times, rates, zooms, holds};
 }
 let layout = {items: [], total: 0};
 function relayout() {
@@ -70,7 +74,15 @@ function compose(x, W, H, s, draw, fx, t, fade) {
     x.filter = (LOOKS[P.look] === 'none' ? '' : LOOKS[P.look] + ' ') + adj;
     x.save(); x.translate(W / 2 + Math.sin(t * 90) * fx.s * W * .012, H / 2 + Math.cos(t * 70) * fx.s * H * .008);
     x.translate((fx.dx || 0) * W, 0); x.scale(fx.z * (fx.tz || 1), fx.z * (fx.tz || 1)); x.translate(-W / 2, -H / 2);
-    draw(x, ...fit(W, H, P.format === 'v_crop')); x.restore();
+    const box = fit(W, H, P.format === 'v_crop');
+    if (P.format === 'v_crop') box[0] = (W - box[2]) * P.panx / 100;
+    draw(x, ...box); x.restore();
+    if (P.inset) {
+      const [rx, ry, rw, rh] = P.inset, k = Math.min(W * .92 / (rw * s.w), H * .3 / (rh * s.h)), w = rw * s.w * k, h = rh * s.h * k;
+      const ix = (W - w) / 2, iy = P.insetPos === 'top' ? H * .06 : H * .94 - h;
+      x.save(); x.beginPath(); x.rect(ix, iy, w, h); x.clip(); draw(x, ix - rx * s.w * k, iy - ry * s.h * k, s.w * k, s.h * k); x.restore();
+      x.strokeStyle = '#fff'; x.lineWidth = Math.max(2, W / 250); x.strokeRect(ix, iy, w, h);
+    }
     x.filter = 'none';
   }
   if (fade > 0) { x.globalAlpha = fade; x.fillStyle = P.trans === 'flash' ? '#fff' : '#000'; x.fillRect(0, 0, W, H); x.globalAlpha = 1; }
@@ -78,12 +90,17 @@ function compose(x, W, H, s, draw, fx, t, fade) {
   boxes = [];
   for (const o of P.texts) if (t >= o.start && t < o.start + o.dur) drawText(x, W, H, o, t - o.start);
 }
+const images = new Map();
 function drawText(x, W, H, o, age) {
   const unit = Math.min(W, H), size = unit * o.size / 100, cx = o.x * W, cy = o.y * H;
   const pop = o.anim ? 1 + .35 * Math.max(0, 1 - age / .18) : 1;
   x.save(); x.translate(cx, cy); x.scale(pop, pop); x.lineJoin = 'round'; x.lineCap = 'round';
   let w, h;
-  if (o.shape) {
+  if (o.img) {
+    const im = images.get(o.img);
+    if (!im) { x.restore(); return; }
+    w = W * o.size / 25; h = w * im.height / im.width; x.drawImage(im, -w / 2, -h / 2, w, h);
+  } else if (o.shape) {
     w = h = size * 3; x.strokeStyle = o.color; x.lineWidth = size * .22; x.beginPath();
     if (o.shape === 'circle') x.arc(0, 0, size * 1.3, 0, 7);
     else if (o.shape === 'arrow') { x.moveTo(-size * 1.3, -size * 1.3); x.lineTo(size, size); x.moveTo(size, -size * .2); x.lineTo(size, size); x.lineTo(-size * .2, size); }
@@ -168,13 +185,13 @@ function seekSource() {
   const target = i.p.times[k];
   if (Math.abs(s.el.currentTime - target) > .02) s.el.currentTime = target;
 }
-let playingItem = null;
+let playingItem = null, hold = null, held_ = new Set();
 function startItem(i, at) {
   const s = sources[i.c.src];
-  current?.el.pause(); current = s; playingItem = i;
+  current?.el.pause(); current = s; playingItem = i; hold = null; held_ = new Set(i.p.holds.filter(h => h[1] <= at * PFPS).map(h => h[0]));
   s.el.currentTime = i.p.times[clamp(Math.floor(at * PFPS), 0, i.p.times.length - 1)];
   s.el.muted = !i.c.vol; s.el.volume = Math.min(1, i.c.vol / 100);
-  s.el.playbackRate = i.p.rates[0];
+  s.el.playbackRate = i.p.rates[0] || 1;
   s.el.play().catch(() => { s.el.muted = true; s.el.play().catch(() => stop()); });
 }
 function play() {
@@ -184,9 +201,14 @@ function play() {
   if (music) { music.el.currentTime = (P.mstart + T) % (music.el.duration || 1); music.el.volume = Math.min(1, P.mvol / 100); music.el.play().catch(() => {}); }
   setPlayIcon();
 }
-function stop() { playing = false; current?.el.pause(); music?.el.pause(); setPlayIcon(); }
+function stop() { playing = false; hold = null; current?.el.pause(); music?.el.pause(); setPlayIcon(); }
 function follow() {
   const i = playingItem, s = sources[i.c.src], cur = s.el.currentTime, times = i.p.times;
+  if (hold) {
+    T = i.start + hold.k0 / PFPS + (performance.now() - hold.at) / 1000;
+    if (T < i.start + hold.k1 / PFPS) return;
+    T = i.start + hold.k1 / PFPS; hold = null; s.el.play().catch(() => {}); return;
+  }
   if (cur >= i.c.b - .05 || s.el.ended) {
     const n = layout.items[layout.items.indexOf(i) + 1];
     if (!n) { T = layout.total; return stop(); }
@@ -195,8 +217,10 @@ function follow() {
   if (s.el.seeking) return;
   let lo = 0, hi = times.length - 1;
   while (lo < hi) { const m = (lo + hi + 1) >> 1; if (times[m] <= cur) lo = m; else hi = m - 1; }
+  const h = i.p.holds.find(h => !held_.has(h[0]) && lo >= h[0]);
+  if (h) { held_.add(h[0]); hold = {k0: h[0], k1: h[1], at: performance.now()}; s.el.pause(); T = i.start + h[0] / PFPS; return; }
   T = i.start + lo / PFPS;
-  if (s.el.playbackRate !== i.p.rates[lo]) s.el.playbackRate = i.p.rates[lo];
+  if (i.p.rates[lo] && s.el.playbackRate !== i.p.rates[lo]) s.el.playbackRate = i.p.rates[lo];
 }
 function loop() {
   if (!busy && sources.length) {
@@ -289,7 +313,7 @@ function drawTimeline() {
   for (const o of P.texts) {
     const e = document.createElement('div'); e.className = 'tblock' + (sel?.type === 'text' && sel.id === o.id ? ' sel' : ''); e.dataset.text = o.id;
     e.style.top = lane.get(o) * 30 + 'px'; e.style.left = o.start * pps + 'px'; e.style.width = o.dur * pps + 'px';
-    e.textContent = o.shape ? {circle: '◯ krog', arrow: '↘ puščica', cross: '⌖ merek'}[o.shape] : o.text;
+    e.textContent = o.img ? '▣ slika' : o.shape ? {circle: '◯ krog', arrow: '↘ puščica', cross: '⌖ merek'}[o.shape] : o.text;
     e.onclick = () => { sel = {type: 'text', id: o.id}; T = clamp(T, o.start, o.start + o.dur - .05); seekSource(); refresh(); scrollToT(); };
     if (sel?.type === 'text' && sel.id === o.id) {
       handle(e, 'l', () => { const st = o.start, end = o.start + o.dur; return d => { o.start = clamp(st + d, 0, end - .3); o.dur = end - o.start; }; });
@@ -313,11 +337,11 @@ function refresh() {
   $('nav-main').hidden = !!sel; $('nav-clip').hidden = sel?.type !== 'clip'; $('nav-text').hidden = sel?.type !== 'text';
   $('undo').disabled = !undoStack.length; $('redo').disabled = !redoStack.length;
   const c = clip(); if (c) { $('speed').value = c.speed; $('vol').value = c.vol; }
-  const o = text(); if (o) { $('ttext').value = o.shape ? '' : o.text; $('tsize').value = o.size; $('tcolor').value = o.color; $('tstyle').value = o.style; $('tanim').checked = o.anim; }
+  const o = text(); if (o) { $('ttext').value = o.shape || o.img ? '' : o.text; $('tsize').value = o.size; $('tcolor').value = o.color; $('tstyle').value = o.style; $('tanim').checked = o.anim; }
 }
 function syncControls() {
-  for (const id of ['format', 'look', 'trans', 'mvol', 'sfx', 'bright', 'sat', 'sharp', 'mstart']) $(id).value = P[id];
-  for (const id of ['zoom', 'slow', 'shake', 'flash', 'duck', 'mfade']) $(id).checked = P[id];
+  for (const id of ['format', 'look', 'trans', 'mvol', 'sfx', 'bright', 'sat', 'sharp', 'mstart', 'panx', 'insetPos']) $(id).value = P[id];
+  for (const id of ['zoom', 'slow', 'shake', 'flash', 'duck', 'mfade', 'ramp', 'freeze']) $(id).checked = P[id];
 }
 function openPanel(name) { document.querySelectorAll('.panel').forEach(p => p.classList.toggle('on', p.id === 'p-' + name)); }
 document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => openPanel(b.dataset.p));
@@ -341,9 +365,9 @@ const move = d => () => commit(() => { const c = clip(); if (!c) return; const n
 $('left').onclick = move(-1); $('right').onclick = move(1);
 $('speed').onchange = () => commit(() => { const c = clip(); if (c) c.speed = +$('speed').value; });
 $('vol').onchange = () => commit(() => { const c = clip(); if (c) c.vol = +$('vol').value; });
-for (const id of ['format', 'look', 'trans', 'sfx']) $(id).onchange = () => commit(() => P[id] = $(id).value);
-for (const id of ['zoom', 'slow', 'shake', 'flash', 'duck', 'mfade']) $(id).onchange = () => commit(() => P[id] = $(id).checked);
-for (const id of ['mvol', 'bright', 'sat', 'sharp', 'mstart']) $(id).onchange = () => commit(() => P[id] = +$(id).value);
+for (const id of ['format', 'look', 'trans', 'sfx', 'insetPos']) $(id).onchange = () => commit(() => P[id] = $(id).value);
+for (const id of ['zoom', 'slow', 'shake', 'flash', 'duck', 'mfade', 'ramp', 'freeze']) $(id).onchange = () => commit(() => P[id] = $(id).checked);
+for (const id of ['mvol', 'bright', 'sat', 'sharp', 'mstart', 'panx']) $(id).onchange = () => commit(() => P[id] = +$(id).value);
 $('sfx').addEventListener('change', () => { if (P.sfx !== 'none') { actx ||= new AudioContext(); const d = sfxData(P.sfx), b = actx.createBuffer(1, d.length, RATE); b.copyToChannel(d, 0); const x = actx.createBufferSource(); x.buffer = b; x.connect(actx.destination); x.start(); } });
 
 function addText(extra) {
@@ -364,6 +388,12 @@ $('ttext').oninput = () => { const o = text(); if (!o || o.shape) return; textBe
 $('ttext').onchange = () => { if (textBefore) { undoStack.push(textBefore); redoStack = []; textBefore = null; } refresh(); };
 for (const [id, key, num] of [['tsize', 'size', 1], ['tcolor', 'color'], ['tstyle', 'style']]) $(id).onchange = () => commit(() => { const o = text(); if (o) o[key] = num ? +$(id).value : $(id).value; });
 $('tanim').onchange = () => commit(() => { const o = text(); if (o) o.anim = $('tanim').checked; });
+$('imgf').onchange = async () => {
+  const f = $('imgf').files[0]; $('imgf').value = ''; if (!f) return;
+  try { const key = f.name + '/' + f.size; images.set(key, await createImageBitmap(f)); addText({img: key, text: '', size: 8, x: .5, y: .12, dur: 4, anim: false}); openPanel('text'); }
+  catch (e) { status('Te slike ne morem odpreti.'); }
+};
+$('wholething').onclick = () => commit(() => { const o = text(); if (o) { o.start = 0; o.dur = layout.total; } });
 $('tedit').onclick = () => openPanel('text');
 $('tdel').onclick = () => commit(() => { P.texts = P.texts.filter(o => o !== text()); sel = null; openPanel(''); });
 $('tdup').onclick = () => commit(() => { const o = text(); if (!o) return; const n = {...o, id: nextId++, y: clamp(o.y + .1, 0, .95)}; P.texts.push(n); sel = {type: 'text', id: n.id}; });
@@ -484,7 +514,7 @@ function showExamples() {
   }));
 }
 showExamples();
-$('pick').onclick = () => {
+function choose(done) {
   stop();
   const i = itemAt(T); if (!i) return;
   const s = sources[i.c.src], full = viewCanvas(s.w, s.h); full.getContext('2d').drawImage(s.el, 0, 0, full.width, full.height);
@@ -503,12 +533,17 @@ $('pick').onclick = () => {
   shot.onpointerup = () => {
     box.style.display = 'none'; mark.style.display = 'none';
     if (!rect || rect[2] < .02 || rect[3] < .01) return status('Območje je premajhno, poskusi znova.');
+    done(full, rect);
+  };
+}
+$('pick').onclick = () => choose((full, rect) => {
     const sig = signature(full, rect);
     if (!sig) return status('V območju ni nič razločnega, obkroži napis.');
     examples.push({rect, sig: Array.from(sig, q => Math.round(q * 1e4) / 1e4)}); examples = examples.slice(-8);
     store.set('examples', JSON.stringify(examples)); showExamples(); status('Primer shranjen. Pritisni Išči.');
-  };
-};
+});
+$('inset').onclick = () => choose((full, rect) => { commit(() => { P.inset = rect; if (P.format === 'orig' || P.format === 'h') P.format = 'v_blur'; }); syncControls(); status('Ta del je zdaj povečan na videu.'); });
+$('noinset').onclick = () => commit(() => P.inset = null);
 $('boxclose').onclick = () => $('box').style.display = 'none';
 $('forget').onclick = () => { examples = []; store.set('examples', '[]'); showExamples(); };
 $('find').onclick = async () => {
@@ -616,7 +651,7 @@ async function syncBeats() {
   work('Poslušam ritem...');
   try {
     const b = await findBeats(music.file);
-    commit(() => { P.mstart = b.first; P.slow = false; P.clips = beatFit(b, +$('beats').value); });
+    commit(() => { P.mstart = b.first; P.slow = false; P.ramp = false; P.freeze = false; P.clips = beatFit(b, +$('beats').value); });
     T = 0; refresh(); openPanel(''); status('Usklajeno na ritem (' + b.bpm + ' BPM).');
   } catch (e) { status('Glasbe ne morem prebrati.'); }
   idle();
@@ -659,7 +694,9 @@ function reader(s, c, times, rates, fps) {
   return {
     async read(L, R) {
       for (let i = 0; i < L.length; i++, n++) {
-        const k = Math.min(times.length - 1, Math.floor(n * fps / RATE)), t = times[k] + (n / RATE - k / fps) * rates[k];
+        const k = Math.min(times.length - 1, Math.floor(n * fps / RATE));
+        if (!rates[k]) continue;
+        const t = times[k] + (n / RATE - k / fps) * rates[k];
         while (!done && (!cur || t >= cur.t + cur.ch[0].length / cur.rate)) await next();
         if (!cur || t < cur.t) continue;
         const p = (t - cur.t) * cur.rate, j = Math.floor(p), f = p - j, last = cur.ch[0].length - 1;
