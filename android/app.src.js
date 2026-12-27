@@ -1,239 +1,551 @@
 import {Input, ALL_FORMATS, BlobSource, VideoSampleSink, AudioSampleSink, Output, Mp4OutputFormat, StreamTarget,
-  EncodedPacketSink, CanvasSource, AudioSampleSource, AudioSample, getFirstEncodableVideoCodec, getFirstEncodableAudioCodec} from 'mediabunny';
-const $ = id => document.getElementById(id), v = $('v'), RATE = 48000, FPS = 30;
-const native = window.Android;
-let moments = [], file, input, vt, at, t0 = 0, dur = 0, segs = [], sel = 0, hist = [], playing = -1, cancel = false, busy = false;
-const status = t => $('status').textContent = t;
+  CanvasSource, AudioSampleSource, AudioSample, getFirstEncodableVideoCodec, getFirstEncodableAudioCodec} from 'mediabunny';
+
+const $ = id => document.getElementById(id), native = window.Android, RATE = 48000, PFPS = 30;
+const status = t => { $('status').textContent = t; clearTimeout(status.h); if (t) status.h = setTimeout(() => $('status').textContent = '', 6000); };
 window.onerror = (m, s, l) => status('Napaka: ' + m + ' (' + l + ')');
 window.onunhandledrejection = e => status('Napaka: ' + (e.reason && e.reason.message || e.reason));
+const store = {get: k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} }};
 const fmtT = t => Math.floor(t / 60) + ':' + (t % 60).toFixed(1).padStart(4, '0');
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-$('file').onchange = async () => {
-  const f = $('file').files[0]; if (!f) return;
-  status('Odpiram video...');
-  try {
-    const inp = new Input({formats: ALL_FORMATS, source: new BlobSource(f)});
-    const video = await inp.getPrimaryVideoTrack();
-    if (!video) throw new Error('V datoteki ni videa.');
-    if (!await video.canDecode()) throw new Error('Telefon tega formata ne zna odpreti.');
-    let audio = await inp.getPrimaryAudioTrack();
-    if (audio && !await audio.canDecode()) audio = null;
-    file = f; input = inp; vt = video; at = audio;
-    t0 = await vt.getFirstTimestamp();
-    dur = await inp.computeDuration() - t0;
-    zoomT = 1; viewFrom = 0; $('zoomtl').textContent = '1×';
-    segs = [[0, dur]]; sel = 0; hist = []; moments = []; marks = [];
-    v.src = URL.createObjectURL(f);
-    document.body.classList.add('open');
-    status(at ? '' : 'Video je brez zvoka (ali ga telefon ne zna prebrati).');
-    draw(); strip();
-  } catch (e) { status('Napaka: ' + e.message); }
-  $('file').value = '';
+// ---------------- projekt ----------------
+const sources = [];   // {file, name, el, input, vt, at, t0, dur, w, h, thumbs}
+const blank = () => ({clips: [], texts: [], moments: {}, format: 'orig', look: 'none', trans: 'none', zoom: false, slow: false, shake: false, mvol: 30});
+let P = blank(), undoStack = [], redoStack = [], nextId = 1;
+let T = 0, playing = false, sel = null, pps = 40, busy = false, cancel = false, music = null;
+window.project = () => P;
+
+const snap = () => JSON.stringify(P);
+function commit(fn) {
+  const before = snap(); fn();
+  if (snap() !== before) { undoStack.push(before); if (undoStack.length > 60) undoStack.shift(); redoStack = []; }
+  refresh();
+}
+function restore(from, to) { if (!from.length) return; to.push(snap()); P = JSON.parse(from.pop()); sel = null; syncControls(); refresh(); }
+
+// za vsako izhodno sliko: cas v izvirniku in povecava ob oznacenih trenutkih
+function plan(c, fps) {
+  const times = [], rates = [], zooms = [], marks = P.moments[c.src] || [];
+  let t = c.a;
+  while (t < c.b - .5 / fps * c.speed) {
+    const m = marks.find(m => t >= m - 1 && t <= m + .8), near = m !== undefined;
+    const rate = P.slow && near ? c.speed * .5 : c.speed;
+    const k = near ? clamp(Math.min((t - m + 1) / .3, (m + .8 - t) / .3), 0, 1) : 0;
+    times.push(t); rates.push(rate); zooms.push({z: P.zoom ? 1 + .18 * k : 1, s: P.shake ? k : 0});
+    t += rate / fps;
+  }
+  return {times, rates, zooms};
+}
+let layout = {items: [], total: 0};
+function relayout() {
+  let start = 0;
+  layout.items = P.clips.map(c => { const p = plan(c, PFPS), len = p.times.length / PFPS, it = {c, p, start, len}; start += len; return it; });
+  layout.total = start;
+}
+const itemAt = t => layout.items.find(i => t < i.start + i.len) || layout.items.at(-1);
+
+// ---------------- risanje (enako za predogled in izvoz) ----------------
+function outSize(maxShort) {
+  const fixed = {v_blur: [9, 16], v_crop: [9, 16], h: [16, 9], s: [1, 1]}[P.format];
+  const first = sources[P.clips[0]?.src] || sources[0];
+  const [aw, ah] = fixed || [first.w, first.h];
+  const k = maxShort / Math.min(aw, ah), limit = maxShort * 16 / 9;
+  const k2 = Math.min(k, limit / Math.max(aw, ah), fixed ? 1e9 : 1);
+  return [Math.round(aw * k2 / 2) * 2, Math.round(ah * k2 / 2) * 2];
+}
+const small = document.createElement('canvas'), sx = small.getContext('2d');
+let boxes = [];
+const LOOKS = {none: 'none', vivid: 'saturate(1.35) contrast(1.08)', bw: 'grayscale(1) contrast(1.05)', warm: 'sepia(.25) saturate(1.15)', cold: 'hue-rotate(12deg) saturate(1.1) brightness(1.03)', dark: 'brightness(.88) contrast(1.25)'};
+function compose(x, W, H, s, draw, fx, t, fade) {
+  x.filter = 'none'; x.globalAlpha = 1; x.fillStyle = '#000'; x.fillRect(0, 0, W, H);
+  if (draw) {
+    const fit = (w, h, cover) => { const k = (cover ? Math.max : Math.min)(w / s.w, h / s.h); return [(w - s.w * k) / 2, (h - s.h * k) / 2, s.w * k, s.h * k]; };
+    if (P.format === 'v_blur') {
+      small.width = Math.max(2, Math.round(W / 20)); small.height = Math.max(2, Math.round(H / 20));
+      draw(sx, ...fit(small.width, small.height, true));
+      x.filter = `blur(${W / 90}px) brightness(.65)`; x.drawImage(small, -W * .03, -H * .03, W * 1.06, H * 1.06);
+    }
+    x.filter = LOOKS[P.look];
+    x.save(); x.translate(W / 2 + Math.sin(t * 90) * fx.s * W * .012, H / 2 + Math.cos(t * 70) * fx.s * H * .008);
+    x.scale(fx.z, fx.z); x.translate(-W / 2, -H / 2);
+    draw(x, ...fit(W, H, P.format === 'v_crop')); x.restore();
+    x.filter = 'none';
+  }
+  if (fade > 0) { x.globalAlpha = fade; x.fillStyle = P.trans === 'flash' ? '#fff' : '#000'; x.fillRect(0, 0, W, H); x.globalAlpha = 1; }
+  boxes = [];
+  for (const o of P.texts) if (t >= o.start && t < o.start + o.dur) drawText(x, W, H, o, t - o.start);
+}
+function drawText(x, W, H, o, age) {
+  const unit = Math.min(W, H), size = unit * o.size / 100, cx = o.x * W, cy = o.y * H;
+  const pop = o.anim ? 1 + .35 * Math.max(0, 1 - age / .18) : 1;
+  x.save(); x.translate(cx, cy); x.scale(pop, pop); x.lineJoin = 'round'; x.lineCap = 'round';
+  let w, h;
+  if (o.shape) {
+    w = h = size * 3; x.strokeStyle = o.color; x.lineWidth = size * .22; x.beginPath();
+    if (o.shape === 'circle') x.arc(0, 0, size * 1.3, 0, 7);
+    else if (o.shape === 'arrow') { x.moveTo(-size * 1.3, -size * 1.3); x.lineTo(size, size); x.moveTo(size, -size * .2); x.lineTo(size, size); x.lineTo(-size * .2, size); }
+    else { x.arc(0, 0, size, 0, 7); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { x.moveTo(a * size * .45, b * size * .45); x.lineTo(a * size * 1.5, b * size * 1.5); } }
+    x.stroke();
+  } else {
+    x.font = `800 ${size}px 'Roboto Condensed', sans-serif-condensed, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
+    const rows = [''];
+    for (const word of o.text.split(/\s+/)) { const next = (rows.at(-1) + ' ' + word).trim(); if (x.measureText(next).width > W * .9 && rows.at(-1)) rows.push(word); else rows[rows.length - 1] = next; }
+    w = Math.max(...rows.map(r => x.measureText(r).width)) + size * .7; h = rows.length * size * 1.15 + size * .2;
+    if (o.style === 'box') { x.fillStyle = o.color; x.fillRect(-w / 2, -h / 2, w, h); }
+    rows.forEach((r, i) => {
+      const y = (i - (rows.length - 1) / 2) * size * 1.15;
+      if (o.style === 'outline') { x.strokeStyle = '#000'; x.lineWidth = size * .2; x.strokeText(r, 0, y); }
+      x.fillStyle = o.style === 'box' ? (o.color === '#ffffff' || o.color === '#ffe14a' ? '#111' : '#fff') : o.color; x.fillText(r, 0, y);
+    });
+  }
+  x.restore();
+  boxes.push({o, x: cx - w / 2, y: cy - h / 2, w, h});
+}
+const fadeAt = (i, local) => {
+  if (P.trans === 'none') return 0;
+  const n = layout.items.indexOf(i), d = .2;
+  return Math.max(0, n > 0 ? 1 - local / d : 0, n < layout.items.length - 1 ? 1 - (i.len - local) / d : 0);
 };
 
-async function strip() {
-  const c = document.createElement('canvas'); c.width = 640; c.height = 64;
-  const x = c.getContext('2d'), sink = new VideoSampleSink(vt), mine = vt;
-  let i = 0;
-  for await (const s of sink.samplesAtTimestamps([...Array(10)].map((_, k) => t0 + (k + .5) * dur / 10))) {
-    if (mine !== vt || busy) { s?.close(); break; }
-    if (s) { s.draw(x, i * 64, 0, 64, 64); s.close(); $('tl').style.backgroundImage = `url(${c.toDataURL('image/jpeg', .6)})`; }
-    i++;
+// ---------------- predogled ----------------
+const view = $('view'), vx = view.getContext('2d');
+let current = null;
+function render() {
+  if (!P.clips.length) { vx.fillStyle = '#000'; vx.fillRect(0, 0, view.width, view.height); return; }
+  const [W, H] = outSize(540);
+  if (view.width !== W || view.height !== H) { view.width = W; view.height = H; }
+  const i = itemAt(T), s = sources[i.c.src], local = clamp(T - i.start, 0, i.len - 1 / PFPS);
+  const k = Math.min(i.p.times.length - 1, Math.floor(local * PFPS));
+  compose(vx, W, H, s, s.el.readyState >= 2 ? (c, ...a) => c.drawImage(s.el, ...a) : null, i.p.zooms[k], T, fadeAt(i, local));
+}
+function seekSource() {
+  const i = itemAt(T); if (!i) return;
+  const s = sources[i.c.src], k = clamp(Math.floor((T - i.start) * PFPS), 0, i.p.times.length - 1);
+  if (current !== s) { current?.el.pause(); current = s; }
+  const target = i.p.times[k];
+  if (Math.abs(s.el.currentTime - target) > .02) s.el.currentTime = target;
+}
+let playingItem = null;
+function startItem(i, at) {
+  const s = sources[i.c.src];
+  current?.el.pause(); current = s; playingItem = i;
+  s.el.currentTime = i.p.times[clamp(Math.floor(at * PFPS), 0, i.p.times.length - 1)];
+  s.el.muted = !i.c.vol; s.el.volume = Math.min(1, i.c.vol / 100);
+  s.el.playbackRate = i.p.rates[0];
+  s.el.play().catch(() => { s.el.muted = true; s.el.play().catch(() => stop()); });
+}
+function play() {
+  if (!P.clips.length) return;
+  if (T >= layout.total - .1) T = 0;
+  playing = true; const i = itemAt(T); startItem(i, T - i.start);
+  if (music) { music.el.currentTime = T % (music.el.duration || 1); music.el.volume = Math.min(1, P.mvol / 100); music.el.play().catch(() => {}); }
+  setPlayIcon();
+}
+function stop() { playing = false; current?.el.pause(); music?.el.pause(); setPlayIcon(); }
+function follow() {
+  const i = playingItem, s = sources[i.c.src], cur = s.el.currentTime, times = i.p.times;
+  if (cur >= i.c.b - .05 || s.el.ended) {
+    const n = layout.items[layout.items.indexOf(i) + 1];
+    if (!n) { T = layout.total; return stop(); }
+    T = n.start; return startItem(n, 0);
   }
+  if (s.el.seeking) return;
+  let lo = 0, hi = times.length - 1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (times[m] <= cur) lo = m; else hi = m - 1; }
+  T = i.start + lo / PFPS;
+  if (s.el.playbackRate !== i.p.rates[lo]) s.el.playbackRate = i.p.rates[lo];
 }
-
-// pogled na casovnico: povecava in zacetek vidnega dela
-let zoomT = 1, viewFrom = 0;
-const span = () => dur / zoomT, pos = t => (t - viewFrom) / span() * 100;
-function centre(t) { viewFrom = Math.min(Math.max(0, t - span() / 2), dur - span()); }
-function draw() {
-  const tl = $('tl'); tl.innerHTML = '';
-  tl.style.backgroundSize = zoomT * 100 + '% 52px';
-  tl.style.backgroundPosition = (zoomT > 1 ? viewFrom / (dur - span()) * 100 : 0) + '% center';
-  const box = (cls, a, b) => { const e = document.createElement('i'); e.className = cls; e.style.left = pos(a) + '%'; e.style.width = (b - a) / span() * 100 + '%'; tl.appendChild(e); };
-  let p = 0; for (const [a, b] of [...segs].sort((x, y) => x[0] - y[0])) { if (a > p) box('out', p, a); p = Math.max(p, b); } if (p < dur) box('out', p, dur);
-  segs.forEach(([a, b], i) => box('in' + (i === sel ? ' sel' : ''), a, b));
-  const h = document.createElement('i'); h.id = 'head'; tl.appendChild(h);
-  $('list').replaceChildren(...segs.map(([a, b], i) => { const e = document.createElement('button'); e.textContent = (i + 1) + '. ' + fmtT(a) + '–' + fmtT(b); if (i === sel) e.className = 'sel'; e.onclick = () => { sel = i; v.currentTime = a; if (zoomT > 1) centre(a); draw(); }; return e; }));
-  head();
-}
-function head() {
-  const h = $('head'); if (!h) return;
-  if (zoomT > 1 && !v.paused && (v.currentTime < viewFrom || v.currentTime > viewFrom + span())) { centre(v.currentTime); return draw(); }
-  h.style.left = pos(v.currentTime) + '%';
-  $('time').textContent = fmtT(v.currentTime) + ' | končna dolžina ' + fmtT(segs.reduce((n, [a, b]) => n + b - a, 0) / +$('speed').value);
-}
-$('zoomtl').onclick = () => { zoomT = zoomT >= 8 ? 1 : zoomT * 2; centre(v.currentTime); $('zoomtl').textContent = zoomT + '×'; draw(); };
-function tick() {
-  if (!v.paused && playing >= 0 && v.currentTime >= segs[playing][1] - .04) {
-    if (playing + 1 < segs.length) v.currentTime = segs[++playing][0]; else { v.pause(); playing = -1; }
+function loop() {
+  if (!busy && sources.length) {
+    if (playing) { follow(); scrollToT(); }
+    render();
+    $('time').textContent = fmtT(T) + ' / ' + fmtT(layout.total);
   }
-  head(); requestAnimationFrame(tick);
+  requestAnimationFrame(loop);
 }
-tick();
-$('play').onclick = v.onclick = () => {
-  if (!v.paused) return v.pause();
-  let i = segs.findIndex(([a, b]) => v.currentTime >= a && v.currentTime < b - .1);
-  if (i < 0) { i = 0; v.currentTime = segs[0][0]; }
-  playing = i; v.playbackRate = +$('speed').value; v.play();
-};
 const icon = d => `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;
-v.onplay = () => $('play').innerHTML = icon('M7 5h3v14H7zM14 5h3v14h-3z'); v.onpause = () => $('play').innerHTML = icon('M7 5v14l12-7z');
-// vlecenje: rob izbranega odseka ga skrajsa ali podaljsa, drugje premika predvajanje
-let drag = null;
-const timeAt = e => { const r = $('tl').getBoundingClientRect(); return Math.min(dur, Math.max(0, viewFrom + (e.clientX - r.left) / r.width * span())); };
-function seek(e) {
-  v.pause(); v.currentTime = timeAt(e);
-  const i = segs.findIndex(([a, b]) => v.currentTime >= a && v.currentTime <= b);
-  if (i >= 0 && i !== sel) { sel = i; draw(); } else head();
-}
-$('tl').onpointerdown = e => {
-  $('tl').setPointerCapture(e.pointerId);
-  const near = 20 / $('tl').getBoundingClientRect().width * span(), t = timeAt(e), [a, b] = segs[sel];
-  const edge = Math.abs(t - a) <= Math.abs(t - b) ? 0 : 1;
-  if (Math.abs(t - segs[sel][edge]) <= near) { drag = {edge, before: JSON.stringify(segs)}; v.pause(); } else { drag = null; seek(e); }
-};
-$('tl').onpointermove = e => {
-  if (!e.buttons) return;
-  if (!drag) return seek(e);
-  const t = timeAt(e), [a, b] = segs[sel];
-  segs[sel] = drag.edge ? [a, Math.max(t, a + .2)] : [Math.min(t, b - .2), b];
-  v.currentTime = segs[sel][drag.edge]; draw();
-};
-$('tl').onpointerup = $('tl').onpointercancel = () => { if (drag && drag.before !== JSON.stringify(segs)) hist.push(drag.before); drag = null; playing = -1; };
-const change = f => () => { const before = JSON.stringify(segs); f(); if (JSON.stringify(segs) !== before) hist.push(before); playing = -1; v.pause(); draw(); };
-$('split').onclick = change(() => { const t = v.currentTime, i = segs.findIndex(([a, b]) => t > a + .2 && t < b - .2); if (i >= 0) { const [a, b] = segs[i]; segs.splice(i, 1, [a, t], [t, b]); sel = i + 1; } });
-$('del').onclick = change(() => { if (segs.length > 1) { segs.splice(sel, 1); sel = Math.min(sel, segs.length - 1); } });
-$('start').onclick = change(() => { if (v.currentTime < segs[sel][1] - .2) segs[sel] = [v.currentTime, segs[sel][1]]; });
-$('end').onclick = change(() => { if (v.currentTime > segs[sel][0] + .2) segs[sel] = [segs[sel][0], v.currentTime]; });
-const move = d => change(() => { const j = sel + d; if (j >= 0 && j < segs.length) { [segs[sel], segs[j]] = [segs[j], segs[sel]]; sel = j; } });
-$('left').onclick = move(-1); $('right').onclick = move(1);
-$('reset').onclick = change(() => { segs = [[0, dur]]; sel = 0; });
-$('undo').onclick = () => { if (hist.length) { segs = JSON.parse(hist.pop()); sel = 0; draw(); } };
-$('speed').onchange = () => { v.playbackRate = +$('speed').value; head(); };
-const LOOKS = {none: 'none', vivid: 'saturate(1.35) contrast(1.08)', bw: 'grayscale(1)', warm: 'sepia(.25) saturate(1.1)'};
-$('look').onchange = () => v.style.filter = LOOKS[$('look').value];
-document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { const on = !b.classList.contains('on'); document.querySelectorAll('[data-p],.panel').forEach(x => x.classList.remove('on')); if (on) { b.classList.add('on'); $('p-' + b.dataset.p).classList.add('on'); } });
-$('close').onclick = () => { if (!busy) { v.pause(); v.removeAttribute('src'); document.body.classList.remove('open'); vt = null; status(''); } };
+const setPlayIcon = () => $('play').innerHTML = playing ? icon('M7 5h3v14H7zM14 5h3v14h-3z') : icon('M7 5v14l12-7z');
+$('play').onclick = () => playing ? stop() : play();
 
-function work(text) { busy = true; cancel = false; v.pause(); $('over').style.display = 'flex'; $('prog').textContent = text; native?.busy(true); }
-// vrstica napredka iz besedila "... 45 %", s priblizno oceno preostalega casa
-let mark = null;
-new MutationObserver(() => {
-  const m = $('prog').textContent.match(/^(.*?)(\d+) %/);
-  if (!m) { $('fill').style.width = '0'; $('eta').textContent = ''; mark = null; return; }
-  const pct = +m[2]; $('fill').style.width = pct + '%';
-  if (!mark || mark.what !== m[1] || pct < mark.pct) mark = {what: m[1], pct, t: Date.now()};
-  if (pct - mark.pct >= 3) { const left = Math.round((Date.now() - mark.t) / (pct - mark.pct) * (100 - pct) / 1000); $('eta').textContent = 'še približno ' + (left >= 60 ? Math.ceil(left / 60) + ' min' : left + ' s'); }
-}).observe($('prog'), {childList: true});
+// premikanje besedil po predogledu
+let grab = null;
+const canvasPoint = e => { const r = view.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * view.width, (e.clientY - r.top) / r.height * view.height]; };
+view.onpointerdown = e => {
+  const [px, py] = canvasPoint(e);
+  const hit = [...boxes].reverse().find(b => px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h);
+  if (!hit) return playing ? stop() : play();
+  stop(); view.setPointerCapture(e.pointerId);
+  grab = {o: hit.o, dx: hit.o.x - px / view.width, dy: hit.o.y - py / view.height, before: snap()};
+  sel = {type: 'text', id: hit.o.id}; refresh();
+};
+view.onpointermove = e => { if (!grab) return; const [px, py] = canvasPoint(e); grab.o.x = clamp(px / view.width + grab.dx, .02, .98); grab.o.y = clamp(py / view.height + grab.dy, .02, .98); };
+view.onpointerup = view.onpointercancel = () => { if (grab && grab.before !== snap()) { undoStack.push(grab.before); redoStack = []; } grab = null; };
+
+// ---------------- casovnica ----------------
+const tl = $('tl'), track = $('track');
+let auto = false;
+function scrollToT() { auto = true; tl.scrollLeft = T * pps; }
+tl.addEventListener('scroll', () => {
+  if (auto) { auto = false; if (Math.abs(tl.scrollLeft - T * pps) < 2) return; }
+  if (playing) return;
+  T = clamp(tl.scrollLeft / pps, 0, Math.max(0, layout.total - .001)); seekSource();
+});
+tl.addEventListener('pointerdown', () => { if (playing) stop(); auto = false; });
+let pinch = 0;
+tl.addEventListener('touchmove', e => {
+  if (e.touches.length !== 2) return;
+  e.preventDefault();
+  const d = Math.abs(e.touches[0].clientX - e.touches[1].clientX);
+  if (pinch && Math.abs(d - pinch) > 6) { pps = clamp(pps * d / pinch, 6, 240); drawTimeline(); pinch = d; } else if (!pinch) pinch = d;
+}, {passive: false});
+tl.addEventListener('touchend', () => pinch = 0);
+$('zin').onclick = () => { pps = Math.min(240, pps * 1.6); drawTimeline(); };
+$('zout').onclick = () => { pps = Math.max(6, pps / 1.6); drawTimeline(); };
+
+function handle(parent, side, onMove) {
+  const h = document.createElement('b'); h.className = 'grip ' + side; parent.appendChild(h);
+  h.onpointerdown = e => {
+    e.stopPropagation(); stop(); h.setPointerCapture(e.pointerId);
+    const before = snap(), x0 = e.clientX; let apply = onMove();
+    h.onpointermove = ev => { apply((ev.clientX - x0) / pps); relayout(); resize(); };
+    h.onpointerup = h.onpointercancel = () => { h.onpointermove = null; if (snap() !== before) { undoStack.push(before); redoStack = []; } refresh(); };
+  };
+}
+// med vlecenjem samo posodobi sirine, da prijemalo ne izgine
+function resize() {
+  for (const i of layout.items) { const e = track.querySelector(`[data-clip="${i.c.id}"]`); if (e) e.style.width = i.len * pps + 'px'; }
+  for (const o of P.texts) { const e = track.querySelector(`[data-text="${o.id}"]`); if (e) { e.style.left = o.start * pps + 'px'; e.style.width = o.dur * pps + 'px'; } }
+}
+function drawTimeline() {
+  track.innerHTML = '';
+  const half = tl.clientWidth / 2;
+  track.style.width = layout.total * pps + 'px'; track.style.margin = `0 ${half}px`;
+  const video = document.createElement('div'); video.className = 'row video';
+  for (const i of layout.items) {
+    const e = document.createElement('div'), s = sources[i.c.src];
+    e.className = 'clip' + (sel?.type === 'clip' && sel.id === i.c.id ? ' sel' : ''); e.dataset.clip = i.c.id; e.style.width = i.len * pps + 'px';
+    const strip = document.createElement('div'); strip.className = 'strip';
+    const n = clamp(Math.ceil(i.len * pps / 44), 1, 60);
+    for (let k = 0; k < n; k++) { const img = document.createElement('span'), src = s.thumbs[Math.floor((i.c.a + (k + .5) / n * (i.c.b - i.c.a)) / s.dur * s.thumbs.length)]; if (src) img.style.backgroundImage = `url(${src})`; strip.appendChild(img); }
+    e.appendChild(strip);
+    for (const m of P.moments[i.c.src] || []) if (m >= i.c.a && m < i.c.b) { const k = i.p.times.findIndex(t => t >= m); const mk = document.createElement('u'); mk.style.left = k / PFPS * pps + 'px'; e.appendChild(mk); }
+    const label = document.createElement('small'); label.textContent = fmtT(i.len) + (i.c.speed !== 1 ? ' · ' + i.c.speed + '×' : ''); e.appendChild(label);
+    e.onclick = () => { sel = {type: 'clip', id: i.c.id}; refresh(); };
+    if (sel?.type === 'clip' && sel.id === i.c.id) {
+      handle(e, 'l', () => { const a = i.c.a; return d => i.c.a = clamp(a + d * i.c.speed, 0, i.c.b - .2); });
+      handle(e, 'r', () => { const b = i.c.b; return d => i.c.b = clamp(b + d * i.c.speed, i.c.a + .2, s.dur); });
+    }
+    video.appendChild(e);
+  }
+  track.appendChild(video);
+  const texts = document.createElement('div'); texts.className = 'row texts';
+  const lanes = [], lane = new Map();
+  for (const o of [...P.texts].sort((a, b) => a.start - b.start)) { let n = lanes.findIndex(end => end <= o.start + .01); if (n < 0) n = lanes.length; lanes[n] = o.start + o.dur; lane.set(o, n); }
+  texts.style.height = Math.max(1, lanes.length) * 30 - 2 + 'px';
+  for (const o of P.texts) {
+    const e = document.createElement('div'); e.className = 'tblock' + (sel?.type === 'text' && sel.id === o.id ? ' sel' : ''); e.dataset.text = o.id;
+    e.style.top = lane.get(o) * 30 + 'px'; e.style.left = o.start * pps + 'px'; e.style.width = o.dur * pps + 'px';
+    e.textContent = o.shape ? {circle: '◯ krog', arrow: '↘ puščica', cross: '⌖ merek'}[o.shape] : o.text;
+    e.onclick = () => { sel = {type: 'text', id: o.id}; T = clamp(T, o.start, o.start + o.dur - .05); seekSource(); refresh(); scrollToT(); };
+    if (sel?.type === 'text' && sel.id === o.id) {
+      handle(e, 'l', () => { const st = o.start, end = o.start + o.dur; return d => { o.start = clamp(st + d, 0, end - .3); o.dur = end - o.start; }; });
+      handle(e, 'r', () => { const du = o.dur; return d => o.dur = Math.max(.3, du + d); });
+    }
+    texts.appendChild(e);
+  }
+  track.appendChild(texts);
+  if (music) { const m = document.createElement('div'); m.className = 'row audio'; m.textContent = '♪ ' + music.name; track.appendChild(m); }
+  scrollToT();
+}
+
+// ---------------- orodja ----------------
+const clip = () => sel?.type === 'clip' ? P.clips.find(c => c.id === sel.id) : null;
+const text = () => sel?.type === 'text' ? P.texts.find(o => o.id === sel.id) : null;
+function refresh() {
+  relayout();
+  T = clamp(T, 0, Math.max(0, layout.total - .001));
+  if (sel && !clip() && !text()) sel = null;
+  drawTimeline(); seekSource();
+  $('nav-main').hidden = !!sel; $('nav-clip').hidden = sel?.type !== 'clip'; $('nav-text').hidden = sel?.type !== 'text';
+  $('undo').disabled = !undoStack.length; $('redo').disabled = !redoStack.length;
+  const c = clip(); if (c) { $('speed').value = c.speed; $('vol').value = c.vol; }
+  const o = text(); if (o) { $('ttext').value = o.shape ? '' : o.text; $('tsize').value = o.size; $('tcolor').value = o.color; $('tstyle').value = o.style; $('tanim').checked = o.anim; }
+}
+function syncControls() {
+  for (const id of ['format', 'look', 'trans', 'mvol']) $(id).value = P[id];
+  for (const id of ['zoom', 'slow', 'shake']) $(id).checked = P[id];
+}
+function openPanel(name) { document.querySelectorAll('.panel').forEach(p => p.classList.toggle('on', p.id === 'p-' + name)); }
+document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => openPanel(b.dataset.p));
+document.querySelectorAll('.done').forEach(b => b.onclick = () => openPanel(''));
+$('undo').onclick = () => { stop(); restore(undoStack, redoStack); };
+$('redo').onclick = () => { stop(); restore(redoStack, undoStack); };
+$('back').onclick = () => { sel = null; openPanel(''); refresh(); };
+$('back2').onclick = () => { sel = null; openPanel(''); refresh(); };
+$('edit').onclick = () => { const i = itemAt(T); if (i) { sel = {type: 'clip', id: i.c.id}; refresh(); } };
+
+$('split').onclick = () => commit(() => {
+  const i = itemAt(T); if (!i) return;
+  const k = clamp(Math.round((T - i.start) * PFPS), 0, i.p.times.length - 1), at = i.p.times[k];
+  if (at < i.c.a + .15 || at > i.c.b - .15) return status('Premakni črto bolj proti sredini odseka.');
+  const n = {...i.c, id: nextId++, a: at};
+  i.c.b = at; P.clips.splice(P.clips.indexOf(i.c) + 1, 0, n); sel = {type: 'clip', id: n.id};
+});
+$('del').onclick = () => commit(() => { const c = clip(); if (!c) return; if (P.clips.length === 1) return status('Zadnjega odseka ne moreš izbrisati.'); P.clips.splice(P.clips.indexOf(c), 1); sel = null; });
+$('dup').onclick = () => commit(() => { const c = clip(); if (!c) return; const n = {...c, id: nextId++}; P.clips.splice(P.clips.indexOf(c) + 1, 0, n); sel = {type: 'clip', id: n.id}; });
+const move = d => () => commit(() => { const c = clip(); if (!c) return; const n = P.clips.indexOf(c), j = n + d; if (j >= 0 && j < P.clips.length) [P.clips[n], P.clips[j]] = [P.clips[j], P.clips[n]]; });
+$('left').onclick = move(-1); $('right').onclick = move(1);
+$('speed').onchange = () => commit(() => { const c = clip(); if (c) c.speed = +$('speed').value; });
+$('vol').onchange = () => commit(() => { const c = clip(); if (c) c.vol = +$('vol').value; });
+for (const id of ['format', 'look', 'trans']) $(id).onchange = () => commit(() => P[id] = $(id).value);
+for (const id of ['zoom', 'slow', 'shake']) $(id).onchange = () => commit(() => P[id] = $(id).checked);
+$('mvol').onchange = () => commit(() => P.mvol = +$('mvol').value);
+
+function addText(extra) {
+  stop();
+  commit(() => {
+    const o = {id: nextId++, text: 'Tvoje besedilo', start: Math.floor(T * 10) / 10, dur: 2.5, x: .5, y: .22, size: 9, color: '#ffffff', style: 'outline', anim: true, ...extra};
+    P.texts.push(o); sel = {type: 'text', id: o.id};
+  });
+}
+$('addtext').onclick = () => { addText(); openPanel('text'); $('ttext').select(); };
+document.querySelectorAll('[data-sticker]').forEach(b => b.onclick = () => {
+  const k = b.dataset.sticker;
+  addText(['circle', 'arrow', 'cross'].includes(k) ? {shape: k, color: '#ff3b30', y: .5, text: ''} : {text: k, style: 'box', color: k === 'HEADSHOT' ? '#ffe14a' : '#ff3b30', size: 11, dur: 1.5});
+  openPanel('');
+});
+let textBefore = null;
+$('ttext').oninput = () => { const o = text(); if (!o || o.shape) return; textBefore ||= snap(); o.text = $('ttext').value.slice(0, 120); };
+$('ttext').onchange = () => { if (textBefore) { undoStack.push(textBefore); redoStack = []; textBefore = null; } refresh(); };
+for (const [id, key, num] of [['tsize', 'size', 1], ['tcolor', 'color'], ['tstyle', 'style']]) $(id).onchange = () => commit(() => { const o = text(); if (o) o[key] = num ? +$(id).value : $(id).value; });
+$('tanim').onchange = () => commit(() => { const o = text(); if (o) o.anim = $('tanim').checked; });
+$('tedit').onclick = () => openPanel('text');
+$('tdel').onclick = () => commit(() => { P.texts = P.texts.filter(o => o !== text()); sel = null; openPanel(''); });
+$('tdup').onclick = () => commit(() => { const o = text(); if (!o) return; const n = {...o, id: nextId++, y: clamp(o.y + .1, 0, .95)}; P.texts.push(n); sel = {type: 'text', id: n.id}; });
+
+$('split2').onclick = () => $('split').onclick();
+$('mf').onchange = () => {
+  const f = $('mf').files[0]; if (!f) return;
+  stop(); music = {file: f, name: f.name, el: Object.assign(new Audio(URL.createObjectURL(f)), {loop: true})}; openPanel(''); refresh();
+};
+$('nomusic').onclick = () => { stop(); music = null; $('mf').value = ''; refresh(); };
+
+// ---------------- uvoz ----------------
+async function load(file) {
+  const input = new Input({formats: ALL_FORMATS, source: new BlobSource(file)});
+  const vt = await input.getPrimaryVideoTrack();
+  if (!vt) throw new Error('V datoteki ni videa.');
+  if (!await vt.canDecode()) throw new Error('Telefon tega formata ne zna odpreti.');
+  let at = await input.getPrimaryAudioTrack();
+  if (at && !await at.canDecode()) at = null;
+  const t0 = await vt.getFirstTimestamp();
+  const el = document.createElement('video');
+  el.playsInline = true; el.preload = 'auto'; el.src = URL.createObjectURL(file); $('pool').appendChild(el);
+  el.onseeked = el.onloadeddata = () => {};
+  return {file, name: file.name, el, input, vt, at, t0, dur: await input.computeDuration() - t0, w: await vt.getDisplayWidth(), h: await vt.getDisplayHeight(), thumbs: []};
+}
+async function thumbs(s) {
+  const n = clamp(Math.ceil(s.dur / 3), 8, 60), c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d'); s.thumbs = Array(n).fill('');
+  let k = 0;
+  for await (const f of new VideoSampleSink(s.vt).samplesAtTimestamps([...Array(n).keys()].map(i => s.t0 + (i + .5) * s.dur / n))) {
+    if (busy) { f?.close(); break; }
+    if (f) { const r = Math.max(64 / s.w, 64 / s.h); f.draw(x, (64 - s.w * r) / 2, (64 - s.h * r) / 2, s.w * r, s.h * r); f.close(); s.thumbs[k] = c.toDataURL('image/jpeg', .5); }
+    if (++k % 6 === 0 || k === n) drawTimeline();
+  }
+}
+async function addFiles(files) {
+  const fresh = !sources.length;
+  for (const f of files) {
+    status('Odpiram ' + f.name + '...');
+    try {
+      const s = await load(f); sources.push(s);
+      const c = {id: nextId++, src: sources.length - 1, a: 0, b: s.dur, speed: 1, vol: 100};
+      document.body.classList.add('open');
+      if (P.clips.length) commit(() => P.clips.push(c)); else { P.clips.push(c); refresh(); }
+      status(s.at ? '' : 'Video je brez zvoka (ali ga telefon ne zna prebrati).');
+      await thumbs(s);
+    } catch (e) { status('Napaka: ' + e.message); }
+  }
+  if (fresh && sources.length) { sources[0].el.currentTime = .01; }
+}
+$('file').onchange = async () => { const f = [...$('file').files]; $('file').value = ''; await addFiles(f); };
+$('more').onchange = async () => { const f = [...$('more').files]; $('more').value = ''; stop(); await addFiles(f); };
+$('close').onclick = () => {
+  if (busy) return;
+  stop(); for (const s of sources) { s.el.removeAttribute('src'); s.el.load(); }
+  sources.length = 0; $('pool').innerHTML = ''; P = blank(); undoStack = []; redoStack = []; sel = null; T = 0; current = null; music = null;
+  syncControls(); openPanel(''); relayout(); document.body.classList.remove('open');
+};
+
+// ---------------- analiza: kili, trenutki, samodejno ----------------
+function work(t) { busy = true; cancel = false; stop(); $('over').style.display = 'flex'; $('prog').textContent = t; native?.busy(true); }
 function idle() { busy = false; $('over').style.display = 'none'; native?.busy(false); }
 $('cancel').onclick = () => { cancel = true; $('prog').textContent = 'Prekinjam...'; };
+const stopIf = () => { if (cancel) throw new Error('Prekinjeno'); };
+const used = () => [...new Set(P.clips.map(c => c.src))];
 
-// samodejna izbira: najbolj zivahni 3-sekundni deli (gibanje + glasnost)
+// novi odseki okoli trenutkov, po vrstnem redu posnetkov
+function clipsAround(events, pre, post) {
+  const out = [];
+  for (const src of Object.keys(events).map(Number)) {
+    let last = null;
+    for (const [first, end] of events[src]) {
+      const a = Math.max(0, first - pre), b = Math.min(sources[src].dur, end + post);
+      if (last && a <= last.b) last.b = Math.max(last.b, b); else { last = {id: nextId++, src, a, b, speed: 1, vol: 100}; out.push(last); }
+    }
+  }
+  return out;
+}
+$('mark').onclick = () => commit(() => {
+  const i = itemAt(T); if (!i) return;
+  const at = i.p.times[clamp(Math.round((T - i.start) * PFPS), 0, i.p.times.length - 1)];
+  (P.moments[i.c.src] ||= []).push(at); P.moments[i.c.src].sort((a, b) => a - b);
+  status('Trenutek označen. "Obdrži trenutke" izreže vse ostalo.');
+});
+$('keep').onclick = () => commit(() => {
+  const ev = {};
+  for (const [src, list] of Object.entries(P.moments)) if (list.length) ev[src] = list.map(m => [m, m]);
+  if (!Object.keys(ev).length) return status('Najprej označi trenutke ali poišči kille.');
+  P.clips = clipsAround(ev, +$('pre').value, +$('post').value); sel = null; T = 0; openPanel('');
+});
+
+const TW = 64, TH = 32, VIEW = 960;
+let examples = [];
+try { examples = JSON.parse(store.get('examples') || '[]'); } catch (e) {}
+function viewCanvas(w, h) { const k = VIEW / Math.max(w, h), c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k); return c; }
+const sigCanvas = Object.assign(document.createElement('canvas'), {width: TW, height: TH}), sigx = sigCanvas.getContext('2d', {willReadFrequently: true});
+// robovi izrezanega obmocja, normalizirani: napis ostane enak, tudi ko se ozadje spreminja
+function signature(source, r) {
+  sigx.drawImage(source, r[0] * source.width, r[1] * source.height, r[2] * source.width, r[3] * source.height, 0, 0, TW, TH);
+  const d = sigx.getImageData(0, 0, TW, TH).data, g = new Float32Array(TW * TH), e = new Float32Array(TW * TH);
+  for (let i = 0; i < g.length; i++) g[i] = .3 * d[i * 4] + .6 * d[i * 4 + 1] + .1 * d[i * 4 + 2];
+  for (let y = 0; y < TH - 1; y++) for (let k = 0; k < TW - 1; k++) { const i = y * TW + k; e[i] = Math.abs(g[i + 1] - g[i]) + Math.abs(g[i + TW] - g[i]); }
+  const mean = e.reduce((a, b) => a + b, 0) / e.length;
+  let len = 0; for (let i = 0; i < e.length; i++) { e[i] -= mean; len += e[i] * e[i]; }
+  len = Math.sqrt(len); if (len < 50) return null;
+  for (let i = 0; i < e.length; i++) e[i] /= len;
+  return e;
+}
+const similar = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; };
+function showExamples() {
+  $('examples').replaceChildren(...examples.map(ex => {
+    const c = document.createElement('canvas'); c.width = TW; c.height = TH;
+    const x = c.getContext('2d'), img = x.createImageData(TW, TH);
+    ex.sig.forEach((q, i) => { const v = clamp(q * 3000, 0, 255); img.data.set([v, v, v, 255], i * 4); });
+    x.putImageData(img, 0, 0); return c;
+  }));
+}
+showExamples();
+$('pick').onclick = () => {
+  stop();
+  const i = itemAt(T); if (!i) return;
+  const s = sources[i.c.src], full = viewCanvas(s.w, s.h); full.getContext('2d').drawImage(s.el, 0, 0, full.width, full.height);
+  const box = $('box'), shot = $('shot'), mark = $('boxmark');
+  shot.width = full.width; shot.height = full.height; shot.getContext('2d').drawImage(full, 0, 0);
+  box.style.display = 'flex'; mark.style.cssText = '';
+  let from, rect;
+  const point = e => { const r = shot.getBoundingClientRect(); return [clamp((e.clientX - r.left) / r.width, 0, 1), clamp((e.clientY - r.top) / r.height, 0, 1)]; };
+  shot.onpointerdown = e => { shot.setPointerCapture(e.pointerId); from = point(e); };
+  shot.onpointermove = e => {
+    if (!from) return; const p = point(e);
+    rect = [Math.min(from[0], p[0]), Math.min(from[1], p[1]), Math.abs(p[0] - from[0]), Math.abs(p[1] - from[1])];
+    const r = shot.getBoundingClientRect();
+    Object.assign(mark.style, {display: 'block', left: r.left + rect[0] * r.width + 'px', top: r.top + rect[1] * r.height + 'px', width: rect[2] * r.width + 'px', height: rect[3] * r.height + 'px'});
+  };
+  shot.onpointerup = () => {
+    box.style.display = 'none'; mark.style.display = 'none';
+    if (!rect || rect[2] < .02 || rect[3] < .01) return status('Območje je premajhno, poskusi znova.');
+    const sig = signature(full, rect);
+    if (!sig) return status('V območju ni nič razločnega, obkroži napis.');
+    examples.push({rect, sig: Array.from(sig, q => Math.round(q * 1e4) / 1e4)}); examples = examples.slice(-8);
+    store.set('examples', JSON.stringify(examples)); showExamples(); status('Primer shranjen. Pritisni Išči.');
+  };
+};
+$('boxclose').onclick = () => $('box').style.display = 'none';
+$('forget').onclick = () => { examples = []; store.set('examples', '[]'); showExamples(); };
+$('find').onclick = async () => {
+  if (!examples.length) return status('Najprej označi vsaj en primer.');
+  work('Iščem trenutke...');
+  try {
+    const found = {}, limit = +$('sens').value, list = used(); let count = 0;
+    for (const [n, src] of list.entries()) {
+      const s = sources[src], full = viewCanvas(s.w, s.h), x = full.getContext('2d'), step = .5, total = Math.floor(s.dur / step), events = [];
+      let i = 0;
+      for await (const f of new VideoSampleSink(s.vt).samplesAtTimestamps((function*() { for (let k = 0; k < total; k++) yield s.t0 + k * step; })())) {
+        if (cancel) { f?.close(); stopIf(); }
+        const t = i * step;
+        if (f) {
+          f.draw(x, 0, 0, full.width, full.height); f.close();
+          if (examples.some(ex => { const sig = signature(full, ex.rect); return sig && similar(sig, ex.sig) >= limit; })) {
+            if (events.length && t - events.at(-1)[1] <= 2) events.at(-1)[1] = t; else events.push([t, t]);
+          }
+        }
+        if (++i % 10 === 0) { $('prog').textContent = (list.length > 1 ? `Video ${n + 1}/${list.length} · ` : '') + 'Iščem trenutke ' + Math.round(100 * i / total) + ' %'; await new Promise(r => setTimeout(r)); }
+      }
+      if (events.length) { found[src] = events; count += events.length; }
+    }
+    if (!count) status('Nič ni bilo najdeno. Izberi "Ohlapno" ali označi nov primer.');
+    else {
+      commit(() => { P.moments = Object.fromEntries(Object.entries(found).map(([k, v]) => [k, v.map(e => e[0])])); P.clips = clipsAround(found, +$('pre').value, +$('post').value); sel = null; T = 0; });
+      openPanel(''); status('Najdenih trenutkov: ' + count + '. Preglej jih in izvozi.');
+    }
+  } catch (e) { status(e.message); }
+  idle();
+};
 $('auto').onclick = async () => {
-  if (dur <= 8) return status('Video je prekratek za samodejno rezanje.');
   work('Analiziram...');
   try {
-    // hitro: dekodira samo kljucne slike in kratek vzorec zvoka za vsako tocko
-    const n = Math.min(150, Math.ceil(dur)), step = dur / n;
-    const motion = new Array(n).fill(0), loud = new Array(n).fill(0), count = new Array(n).fill(0);
-    const stop = () => { if (cancel) throw new Error('Prekinjeno'); };
-    const video = async () => {
-    const c = document.createElement('canvas'); c.width = 64; c.height = 36; const x = c.getContext('2d', {willReadFrequently: true});
-    let prev, last = 0;
-    const measure = frame => {
-      const d = x.getImageData(0, 0, 64, 36).data;
-      if (prev) { let sum = 0; for (let j = 0; j < d.length; j += 4) sum += Math.abs(d[j + 1] - prev[j + 1]); last = sum; }
-      prev = d; return last;
-    };
-    const packets = new EncodedPacketSink(vt), keys = [], found = new Map();
-    for (let i = 0; i < n; i++) {
-      stop();
-      const k = await packets.getKeyPacket(t0 + i * step, {verifyKeyPackets: true});
-      keys.push(k ? k.timestamp : t0); if (k) found.set(k.timestamp, k);
-    }
-    if (found.size >= n / 4) {
-      // dekodira samo kljucne slike
-      const diff = [], config = await vt.getDecoderConfig();
-      let failed, done = 0;
-      const decoder = new VideoDecoder({
-        output: f => { x.drawImage(f, 0, 0, 64, 36); f.close(); diff.push(measure()); $('prog').textContent = 'Analiziram sliko ' + Math.round(100 * ++done / found.size) + ' %'; },
-        error: e => failed = e
-      });
-      decoder.configure(config);
-      for (const k of found.values()) {
-        while (decoder.decodeQueueSize > 4 && !failed) await new Promise(r => setTimeout(r, 2));
-        if (cancel || failed) break;
-        decoder.decode(k.toEncodedVideoChunk());
-      }
-      stop(); if (failed) throw failed;
-      await decoder.flush(); decoder.close();
-      const byTime = new Map([...found.keys()].map((t, i) => [t, diff[i] || 0]));
-      keys.forEach((t, i) => motion[i] = byTime.get(t) || 0);
-    } else {
-      // kljucne slike so prevec narazen
-      let i = 0;
-      for await (const s of new VideoSampleSink(vt).samplesAtTimestamps(keys.map((_, j) => t0 + j * step))) {
-        if (cancel) { s?.close(); stop(); }
-        if (s) { s.draw(x, 0, 0, 64, 36); s.close(); motion[i] = measure(); }
-        $('prog').textContent = 'Analiziram sliko ' + Math.round(100 * ++i / n) + ' %';
-      }
-    }
-    };
-    const audio = async () => { if (at) {
-      const sink = new AudioSampleSink(at);
-      for (let j = 0; j < n; j++) {
-        stop();
-        const from = t0 + j * step;
-        for await (const s of sink.samples(from, from + .1)) {
-          const o = {planeIndex: 0, format: 'f32-planar'}, a = new Float32Array(s.allocationSize(o) / 4); s.copyTo(a, o); s.close();
-          for (const q of a) loud[j] += q * q; count[j] += a.length;
+    const out = [], list = used();
+    for (const [num, src] of list.entries()) {
+      const s = sources[src], label = list.length > 1 ? `Video ${num + 1}/${list.length} · ` : '';
+      const n = Math.min(150, Math.ceil(s.dur)), step = s.dur / n, motion = Array(n).fill(0), loud = Array(n).fill(0), cnt = Array(n).fill(0);
+      const c = document.createElement('canvas'); c.width = 64; c.height = 36; const x = c.getContext('2d', {willReadFrequently: true});
+      let prev, k = 0;
+      for await (const f of new VideoSampleSink(s.vt).samplesAtTimestamps([...Array(n).keys()].map(i => s.t0 + i * step))) {
+        if (cancel) { f?.close(); stopIf(); }
+        if (f) {
+          f.draw(x, 0, 0, 64, 36); f.close();
+          const d = x.getImageData(0, 0, 64, 36).data;
+          if (prev) for (let j = 0; j < d.length; j += 4) motion[k] += Math.abs(d[j + 1] - prev[j + 1]);
+          prev = d;
         }
+        $('prog').textContent = label + 'Analiziram sliko ' + Math.round(100 * ++k / n) + ' %';
       }
-    } };
-    await Promise.all([video(), audio()]);
-    const rms = loud.map((q, i) => count[i] ? Math.sqrt(q / count[i]) : 0);
-    const norm = a => { const m = a.reduce((p, q) => p + q, 0) / a.length || 1; return a.map(q => q / m); };
-    const m = norm(motion), l = norm(rms), score = m.map((q, i) => q + l[i]);
-    const target = Math.min(60, Math.max(8, dur * .4)), cand = [];
-    const w = Math.max(1, Math.round(3 / step));
-    for (let i = 0; i + w <= n; i++) cand.push([score.slice(i, i + w).reduce((p, q) => p + q, 0), i * step]);
-    cand.sort((a, b) => b[0] - a[0]);
-    const picked = []; let total = 0;
-    for (const [, i] of cand) {
-      const a = i, b = Math.min(i + 3, dur);
-      if (picked.every(([x, y]) => b <= x || a >= y)) { picked.push([a, b]); total += b - a; if (total >= target - .5) break; }
+      if (s.at) { const sink = new AudioSampleSink(s.at); for (let j = 0; j < n; j++) { stopIf(); for await (const a of sink.samples(s.t0 + j * step, s.t0 + j * step + .1)) { const o = {planeIndex: 0, format: 'f32-planar'}, data = new Float32Array(a.allocationSize(o) / 4); a.copyTo(data, o); a.close(); for (const q of data) loud[j] += q * q; cnt[j] += data.length; } } }
+      const norm = a => { const m = a.reduce((p, q) => p + q, 0) / a.length || 1; return a.map(q => q / m); };
+      const mm = norm(motion), l = norm(loud.map((q, i) => cnt[i] ? Math.sqrt(q / cnt[i]) : 0)), score = mm.map((q, i) => q + l[i]);
+      const target = clamp(s.dur * .4, 8, 60), w = Math.max(1, Math.round(3 / step)), cand = [];
+      for (let i = 0; i + w <= n; i++) cand.push([score.slice(i, i + w).reduce((p, q) => p + q, 0), i * step]);
+      cand.sort((a, b) => b[0] - a[0]);
+      const picked = []; let total = 0;
+      for (const [, a] of cand) { const b = Math.min(a + 3, s.dur); if (picked.every(([p, q]) => b <= p || a >= q)) { picked.push([a, b]); total += b - a; if (total >= target - .5) break; } }
+      picked.sort((a, b) => a[0] - b[0]);
+      let last = null;
+      for (const [a, b] of s.dur <= 8 ? [[0, s.dur]] : picked) if (last && a - last.b < .3) last.b = b; else { last = {id: nextId++, src, a, b, speed: 1, vol: 100}; out.push(last); }
     }
-    picked.sort((a, b) => a[0] - b[0]);
-    const merged = [];
-    for (const [a, b] of picked) if (merged.length && a - merged.at(-1)[1] < .3) merged.at(-1)[1] = b; else merged.push([a, b]);
-    hist.push(JSON.stringify(segs)); segs = merged; sel = 0; draw();
-    status('Izbrani najbolj živahni deli. Preglej jih.');
+    commit(() => { P.clips = out; sel = null; T = 0; });
+    openPanel(''); status('Izbrani najbolj živahni deli. Preglej jih.');
   } catch (e) { status(e.message); }
   idle();
 };
 
-const SIZES = {orig: null, v_blur: [1080, 1920], v_crop: [1080, 1920], h: [1920, 1080], s: [1080, 1080]};
+// ---------------- izvoz ----------------
 function b64(u) { let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); }
-
-function wrap(x, text, max) {
-  const out = ['']; for (const w of text.split(/\s+/)) { const t = (out.at(-1) + ' ' + w).trim(); if (x.measureText(t).width > max && out.at(-1)) out.push(w); else out[out.length - 1] = t; } return out;
-}
-
-// bere zvok enega odseka in ga sproti pretvori v stereo 48 kHz z izbrano hitrostjo
-function reader(a, b, times, rates) {
-  const it = at ? new AudioSampleSink(at).samples(t0 + a, t0 + b) : null;
+function reader(s, c, times, rates, fps) {
+  const it = s.at ? new AudioSampleSink(s.at).samples(s.t0 + c.a, s.t0 + c.b) : null;
   let cur = null, done = !it, n = 0;
   async function next() {
     const {value, done: end} = await it.next();
     if (end || !value) { done = true; cur = null; return; }
-    const ch = [0, 1].map(c => { const o = {planeIndex: Math.min(c, value.numberOfChannels - 1), format: 'f32-planar'}, d = new Float32Array(value.allocationSize(o) / 4); value.copyTo(d, o); return d; });
-    cur = {t: value.timestamp - t0, rate: value.sampleRate, ch}; value.close();
+    const ch = [0, 1].map(k => { const o = {planeIndex: Math.min(k, value.numberOfChannels - 1), format: 'f32-planar'}, d = new Float32Array(value.allocationSize(o) / 4); value.copyTo(d, o); return d; });
+    cur = {t: value.timestamp - s.t0, rate: value.sampleRate, ch}; value.close();
   }
   return {
     async read(L, R) {
       for (let i = 0; i < L.length; i++, n++) {
-        const k = Math.min(times.length - 1, Math.floor(n * FPS / RATE)), t = times[k] + (n / RATE - k / FPS) * rates[k];
+        const k = Math.min(times.length - 1, Math.floor(n * fps / RATE)), t = times[k] + (n / RATE - k / fps) * rates[k];
         while (!done && (!cur || t >= cur.t + cur.ch[0].length / cur.rate)) await next();
         if (!cur || t < cur.t) continue;
         const p = (t - cur.t) * cur.rate, j = Math.floor(p), f = p - j, last = cur.ch[0].length - 1;
@@ -244,38 +556,15 @@ function reader(a, b, times, rates) {
     close: () => it?.return()
   };
 }
-
-// za vsako izhodno sliko: cas v izvirniku, hitrost in povecava
-function plan(a, b, speed) {
-  const times = [], rates = [], zooms = [], slow = $('slow').checked, zoom = $('zoom').checked;
-  let t = a;
-  while (t < b - .5 / FPS * speed) {
-    const near = moments.find(m => t >= m - 1 && t <= m + .8);
-    const rate = slow && near !== undefined ? speed * .5 : speed;
-    times.push(t); rates.push(rate);
-    zooms.push(zoom && near !== undefined ? 1 + .18 * Math.max(0, Math.min(1, (t - near + 1) / .3, (near + .8 - t) / .3)) : 1);
-    t += rate / FPS;
-  }
-  return {times, rates, zooms};
-}
-
-async function exportVideo(list, suffix, label) {
-  const speed = +$('speed').value, fmt = $('fmt').value, look = LOOKS[$('look').value], title = $('title').value.trim(), mute = $('mute').checked;
-  const sw = await vt.getDisplayWidth(), sh = await vt.getDisplayHeight();
-  const scale = Math.min(1, 1920 / Math.max(sw, sh));
-  const [W, H] = SIZES[fmt] || [Math.round(sw * scale / 2) * 2, Math.round(sh * scale / 2) * 2];
+async function exportVideo(only, suffix, label) {
+  const fps = +$('fps').value, [W, H] = outSize(+$('res').value);
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
   const x = canvas.getContext('2d', {alpha: false});
-  const small = document.createElement('canvas'); small.width = Math.round(W / 20); small.height = Math.round(H / 20);
-  const sx = small.getContext('2d');
-  const fit = (w, h, cover) => { const k = (cover ? Math.max : Math.min)(w / sw, h / sh); return [(w - sw * k) / 2, (h - sh * k) / 2, sw * k, sh * k]; };
-  let music = null;
-  const mf = $('mf').files[0];
-  if (mf) { const ctx = new OfflineAudioContext(2, 1, RATE); music = await ctx.decodeAudioData(await mf.arrayBuffer()); }
-
+  let song = null;
+  if (music) song = await new OfflineAudioContext(2, 1, RATE).decodeAudioData(await music.file.arrayBuffer());
   const vcodec = await getFirstEncodableVideoCodec(['avc', 'vp9', 'vp8'], {width: W, height: H});
   const acodec = await getFirstEncodableAudioCodec(['aac', 'opus'], {numberOfChannels: 2, sampleRate: RATE});
-  if (!vcodec) throw new Error('Telefon ne zna zakodirati videa te velikosti.');
+  if (!vcodec) throw new Error('Telefon ne zna zakodirati videa te velikosti. Izberi 720p.');
   const chunks = [];
   if (native && !native.begin()) throw new Error('Ne morem ustvariti datoteke.');
   const target = new StreamTarget(new WritableStream({write(c) {
@@ -283,55 +572,37 @@ async function exportVideo(list, suffix, label) {
     else chunks.push({p: c.position, d: c.data.slice()});
   }}), {chunked: true, chunkSize: 1 << 20});
   const out = new Output({format: new Mp4OutputFormat({fastStart: false}), target});
-  const vs = new CanvasSource(canvas, {codec: vcodec, bitrate: W * H > 1500000 ? 8e6 : 5e6});
-  out.addVideoTrack(vs, {frameRate: FPS});
+  const vs = new CanvasSource(canvas, {codec: vcodec, bitrate: Math.round(W * H * fps * .13)});
+  out.addVideoTrack(vs, {frameRate: fps});
+  const list = only || layout.items;
   let as = null;
-  if (acodec && (at && !mute || music)) { as = new AudioSampleSource({codec: acodec, bitrate: 160000}); out.addAudioTrack(as); }
+  if (acodec && (song || list.some(i => sources[i.c.src].at && i.c.vol))) { as = new AudioSampleSource({codec: acodec, bitrate: 160000}); out.addAudioTrack(as); }
   await out.start();
-
-  const plans = list.map(([a, b]) => plan(a, b, speed)), lengths = plans.map(p => p.times.length);
-  const all = lengths.reduce((p, q) => p + q, 0);
+  const plans = list.map(i => plan(i.c, fps)), all = plans.reduce((p, q) => p + q.times.length, 0);
   let frame = 0, samples = 0;
   try {
-    for (let s = 0; s < list.length; s++) {
-      const [a, b] = list[s], count = lengths[s], {times, rates, zooms} = plans[s];
-      const frames = new VideoSampleSink(vt).samplesAtTimestamps((function*() { for (const t of times) yield t0 + Math.min(t, b - .001); })());
-      const sound = reader(a, b, times, rates);
+    for (const [n, item] of list.entries()) {
+      const c = item.c, s = sources[c.src], {times, rates, zooms} = plans[n], count = times.length;
+      const frames = new VideoSampleSink(s.vt).samplesAtTimestamps((function*() { for (const t of times) yield s.t0 + Math.min(t, s.dur - .001); })());
+      const sound = reader(s, c, times, rates, fps), from = samples, len = Math.round(count / fps * RATE);
       let last = null;
-      const soundFrom = samples, soundLen = Math.round(count / FPS * RATE);
       for (let k = 0; k < count; k++, frame++) {
-        if (cancel) throw new Error('Izvoz prekinjen.');
+        stopIf();
         const {value} = await frames.next();
         if (value) { last?.close(); last = value; }
-        x.filter = 'none'; x.fillStyle = '#000'; x.fillRect(0, 0, W, H);
-        if (last) {
-          if (fmt === 'v_blur') { last.draw(sx, ...fit(small.width, small.height, true)); x.filter = 'blur(12px) brightness(.7)'; x.drawImage(small, -30, -30, W + 60, H + 60); }
-          x.filter = look; x.save(); x.translate(W / 2, H / 2); x.scale(zooms[k], zooms[k]); x.translate(-W / 2, -H / 2);
-          last.draw(x, ...fit(W, H, fmt === 'v_crop')); x.restore();
-        }
-        if (title) {
-          x.filter = 'none'; x.font = `bold ${Math.round(Math.min(W, H) / 13)}px sans-serif`; x.textAlign = 'center';
-          x.lineWidth = Math.min(W, H) / 120; x.strokeStyle = '#000'; x.fillStyle = '#ff0'; x.lineJoin = 'round';
-          wrap(x, title, W * .85).forEach((t, i) => { const y = H * .12 + i * Math.min(W, H) / 11; x.strokeText(t, W / 2, y); x.fillText(t, W / 2, y); });
-        }
-        // prehod: zatemnitev ali blisk na zacetku in koncu odseka
-        const how = $('trans').value;
-        if (how !== 'none' && list.length > 1) {
-          const inn = s > 0 ? 1 - k / 6 : 0, outt = s < list.length - 1 ? 1 - (count - 1 - k) / 6 : 0, strength = Math.max(0, inn, outt);
-          if (strength) { x.filter = 'none'; x.globalAlpha = strength; x.fillStyle = how === 'flash' ? '#fff' : '#000'; x.fillRect(0, 0, W, H); x.globalAlpha = 1; }
-        }
-        await vs.add(frame / FPS, 1 / FPS);
-        // zvok dodajamo sproti, po pol sekunde
-        if (as && (k % 15 === 14 || k === count - 1)) {
-          const end = Math.round((frame + 1) / FPS * RATE), len = end - samples, data = new Float32Array(len * 2), L = data.subarray(0, len), R = data.subarray(len);
-          if (mute) { } else await sound.read(L, R);
-          // glasnost originala, kratek prehod na rezih (brez pokanja) in glasba
-          const own = +$('vol').value / 100, ramp = RATE * .02, loud = +$('mvol').value / 100;
-          for (let c = 0; c < 2; c++) {
-            const d = c ? R : L, m = music && music.getChannelData(Math.min(c, music.numberOfChannels - 1));
-            for (let i = 0; i < len; i++) {
-              const at0 = samples + i - soundFrom, f = Math.max(0, Math.min(1, at0 / ramp, (soundLen - at0) / ramp));
-              d[i] = Math.max(-1, Math.min(1, d[i] * own * f + (m ? m[(samples + i) % m.length] * loud : 0)));
+        // cas na casovnici projekta, da so besedila tam kot v predogledu
+        const t = item.start + Math.min(k / fps, item.len), fade = only ? 0 : fadeAt(item, k / fps);
+        compose(x, W, H, s, last ? (cx, ...a) => last.draw(cx, ...a) : null, zooms[k], t, fade);
+        await vs.add(frame / fps, 1 / fps);
+        if (as && (k % (fps / 2) === fps / 2 - 1 || k === count - 1)) {
+          const end = Math.round((frame + 1) / fps * RATE), size = end - samples, data = new Float32Array(size * 2), L = data.subarray(0, size), R = data.subarray(size);
+          if (c.vol) await sound.read(L, R);
+          const own = c.vol / 100, ramp = RATE * .02, loud = P.mvol / 100, songAt = Math.round(item.start * RATE) - from;
+          for (let ch = 0; ch < 2; ch++) {
+            const d = ch ? R : L, m = song && song.getChannelData(Math.min(ch, song.numberOfChannels - 1));
+            for (let i = 0; i < size; i++) {
+              const pos = samples + i - from, f = clamp(Math.min(pos / ramp, (len - pos) / ramp), 0, 1);
+              d[i] = clamp(d[i] * own * f + (m ? m[(samples + i + songAt) % m.length] * loud : 0), -1, 1);
             }
           }
           const smp = new AudioSample({data, format: 'f32-planar', numberOfChannels: 2, sampleRate: RATE, timestamp: samples / RATE});
@@ -349,129 +620,30 @@ async function exportVideo(list, suffix, label) {
   window.result = new Blob([buf], {type: 'video/mp4'}); (window.results ||= []).push(window.result);
   return 'Izvoženo (' + (buf.length / 1e6).toFixed(1) + ' MB)';
 }
-$('go').onclick = async () => {
-  work('Pripravljam izvoz...');
+$('go').onclick = () => { stop(); openPanel('export'); };
+$('start').onclick = async () => {
+  openPanel(''); work('Pripravljam izvoz...');
   try {
-    if ($('each').checked && segs.length > 1) {
-      const list = [...segs];
-      for (let i = 0; i < list.length; i++) await exportVideo([list[i]], '_' + (i + 1), 'Video ' + (i + 1) + '/' + list.length + ' · ');
-      status('Shranjenih videov: ' + list.length + (native ? ' (Galerija, Movies/KillReel)' : ''));
-    } else status(await exportVideo(segs, '', ''));
+    if ($('each').checked && layout.items.length > 1) {
+      for (const [i, item] of layout.items.entries()) await exportVideo([item], '_' + (i + 1), `Video ${i + 1}/${layout.items.length} · `);
+      status('Shranjenih videov: ' + layout.items.length + (native ? ' (Galerija, Movies/KillReel)' : ''));
+    } else status(await exportVideo(null, '', ''));
   } catch (e) { status('Napaka: ' + e.message); }
-  idle();
+  idle(); seekSource();
 };
 
-// posodobitve z racunalnika
+// vrstica napredka iz besedila "... 45 %", s priblizno oceno preostalega casa
+let mark = null;
+new MutationObserver(() => {
+  const m = $('prog').textContent.match(/^(.*?)(\d+) %/);
+  if (!m) { $('fill').style.width = '0'; $('eta').textContent = ''; mark = null; return; }
+  const pct = +m[2]; $('fill').style.width = pct + '%';
+  if (!mark || mark.what !== m[1] || pct < mark.pct) mark = {what: m[1], pct, t: Date.now()};
+  if (pct - mark.pct >= 3) { const left = Math.round((Date.now() - mark.t) / (pct - mark.pct) * (100 - pct) / 1000); $('eta').textContent = 'še približno ' + (left >= 60 ? Math.ceil(left / 60) + ' min' : left + ' s'); }
+}).observe($('prog'), {childList: true});
+
+// posodobitve
 window.updated = msg => { if (msg) status(msg); else location.reload(); };
+$('upd').onclick = () => { if (!native?.update) return status('Posodabljanje deluje samo v aplikaciji.'); status('Preverjam posodobitve...'); native.update(); };
+setPlayIcon(); syncControls(); loop();
 if (native?.ready) native.ready();
-// shramba lahko manjka, zato nikoli ne sme povzrociti napake
-const store = {get: k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, set: (k, val) => { try { localStorage.setItem(k, val); } catch (e) {} }};
-$('upd').onclick = () => {
-  if (!native?.update) return status('Posodabljanje deluje samo v aplikaciji.');
-  status('Preverjam posodobitve...'); native.update();
-};
-
-// --- iskanje trenutkov po primeru (kill, assist ...) ---
-const TW = 64, TH = 32, VIEW = 960;
-let examples = [];
-try { examples = JSON.parse(store.get('examples') || '[]'); } catch (e) {}
-
-function viewCanvas(w, h) {
-  const k = VIEW / Math.max(w, h), c = document.createElement('canvas');
-  c.width = Math.round(w * k); c.height = Math.round(h * k); return c;
-}
-// robovi izrezanega obmocja, normalizirani: napis ostane enak, tudi ko se ozadje spreminja
-function signature(source, r) {
-  const c = signature.c || (signature.c = Object.assign(document.createElement('canvas'), {width: TW, height: TH}));
-  const x = c.getContext('2d', {willReadFrequently: true});
-  x.drawImage(source, r[0] * source.width, r[1] * source.height, r[2] * source.width, r[3] * source.height, 0, 0, TW, TH);
-  const d = x.getImageData(0, 0, TW, TH).data, g = new Float32Array(TW * TH), e = new Float32Array(TW * TH);
-  for (let i = 0; i < g.length; i++) g[i] = .3 * d[i * 4] + .6 * d[i * 4 + 1] + .1 * d[i * 4 + 2];
-  for (let y = 0; y < TH - 1; y++) for (let k = 0; k < TW - 1; k++) { const i = y * TW + k; e[i] = Math.abs(g[i + 1] - g[i]) + Math.abs(g[i + TW] - g[i]); }
-  const mean = e.reduce((a, b) => a + b, 0) / e.length;
-  let len = 0; for (let i = 0; i < e.length; i++) { e[i] -= mean; len += e[i] * e[i]; }
-  len = Math.sqrt(len); if (len < 50) return null;
-  for (let i = 0; i < e.length; i++) e[i] /= len;
-  return e;
-}
-const similar = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; };
-
-function showExamples() {
-  $('examples').replaceChildren(...examples.map(ex => {
-    const c = document.createElement('canvas'); c.width = TW; c.height = TH;
-    const x = c.getContext('2d'), img = x.createImageData(TW, TH);
-    ex.sig.forEach((q, i) => { const v = Math.max(0, Math.min(255, q * 3000)); img.data.set([v, v, v, 255], i * 4); });
-    x.putImageData(img, 0, 0); return c;
-  }));
-}
-showExamples();
-
-$('pick').onclick = () => {
-  v.pause(); const r = v.getBoundingClientRect(), box = $('box');
-  Object.assign(box.style, {display: 'block', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px'});
-  box.firstChild.style.cssText = '';
-  status('Obkroži napis ali ikono na videu.');
-  let from, rect;
-  const point = e => [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))];
-  box.onpointerdown = e => { box.setPointerCapture(e.pointerId); from = point(e); };
-  box.onpointermove = e => {
-    if (!from) return; const p = point(e);
-    rect = [Math.min(from[0], p[0]), Math.min(from[1], p[1]), Math.abs(p[0] - from[0]), Math.abs(p[1] - from[1])];
-    Object.assign(box.firstChild.style, {left: rect[0] * 100 + '%', top: rect[1] * 100 + '%', width: rect[2] * 100 + '%', height: rect[3] * 100 + '%'});
-  };
-  box.onpointerup = () => {
-    box.style.display = 'none';
-    if (!rect || rect[2] < .02 || rect[3] < .01) return status('Območje je premajhno, poskusi znova.');
-    const full = viewCanvas(v.videoWidth, v.videoHeight); full.getContext('2d').drawImage(v, 0, 0, full.width, full.height);
-    const sig = signature(full, rect);
-    if (!sig) return status('V območju ni nič razločnega, obkroži napis.');
-    examples.push({rect, sig: Array.from(sig, q => Math.round(q * 1e4) / 1e4)}); examples = examples.slice(-8);
-    store.set('examples', JSON.stringify(examples)); showExamples();
-    status('Primer shranjen. Pritisni Išči.');
-  };
-};
-$('forget').onclick = () => { examples = []; store.set('examples', '[]'); showExamples(); };
-
-// odsek okoli trenutka; prekrivajoci se zdruzijo
-function around(times) {
-  const pre = +$('pre').value, post = +$('post').value, out = [];
-  for (const [first, last] of times) {
-    const a = Math.max(0, first - pre), b = Math.min(dur, last + post);
-    if (out.length && a <= out.at(-1)[1]) out.at(-1)[1] = Math.max(out.at(-1)[1], b); else out.push([a, b]);
-  }
-  return out;
-}
-
-$('find').onclick = async () => {
-  if (!examples.length) return status('Najprej označi vsaj en primer.');
-  work('Iščem trenutke...');
-  try {
-    const sw = await vt.getDisplayWidth(), sh = await vt.getDisplayHeight(), full = viewCanvas(sw, sh), x = full.getContext('2d');
-    const step = .5, n = Math.floor(dur / step), limit = +$('sens').value, events = [];
-    let i = 0;
-    for await (const s of new VideoSampleSink(vt).samplesAtTimestamps((function*() { for (let k = 0; k < n; k++) yield t0 + k * step; })())) {
-      if (cancel) { s?.close(); throw new Error('Prekinjeno'); }
-      const t = i * step;
-      if (s) {
-        s.draw(x, 0, 0, full.width, full.height); s.close();
-        if (examples.some(ex => { const sig = signature(full, ex.rect); return sig && similar(sig, ex.sig) >= limit; })) {
-          if (events.length && t - events.at(-1)[1] <= 2) events.at(-1)[1] = t; else events.push([t, t]);
-        }
-      }
-      if (++i % 10 === 0) { $('prog').textContent = 'Iščem trenutke ' + Math.round(100 * i / n) + ' %'; await new Promise(r => setTimeout(r)); }
-    }
-    if (!events.length) status('Nič ni bilo najdeno. Izberi "Ohlapno" ali označi nov primer.');
-    else { hist.push(JSON.stringify(segs)); moments = events.map(e => e[0]); segs = around(events); sel = 0; draw(); status('Najdenih trenutkov: ' + events.length + '. Preglej jih in pritisni Izvozi.'); }
-  } catch (e) { status(e.message); }
-  idle();
-};
-
-// rocno: vsak pritisk doda odsek okoli trenutnega mesta
-let marks = [], marked = null;
-$('mark').onclick = () => {
-  if (marked !== JSON.stringify(segs)) marks = [];
-  moments = [...new Set([...moments, v.currentTime])];
-  marks.push([v.currentTime, v.currentTime]); marks.sort((a, b) => a[0] - b[0]);
-  hist.push(JSON.stringify(segs)); segs = around(marks); sel = 0; marked = JSON.stringify(segs); draw();
-  status('Označenih trenutkov: ' + marks.length);
-};

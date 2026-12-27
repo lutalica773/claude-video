@@ -1,4 +1,4 @@
-<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>KillReel</title>
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,user-scalable=no"><title>KillReel</title>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 :root{--bg:#111110;--s:#1b1b19;--s2:#262623;--line:#34342f;--tx:#ece9e2;--mu:#98948a;--ac:#f2b33d}
@@ -18,9 +18,9 @@ header{display:flex;align-items:center;justify-content:space-between;padding:8px
 #stage{flex:1;min-height:0;display:flex;justify-content:center;align-items:center;background:#000}video{max-width:100%;max-height:100%}
 #bar{display:flex;align-items:center;justify-content:space-between;padding:4px 12px;color:var(--mu);font-size:12px;font-variant-numeric:tabular-nums}#bar button{background:none;color:var(--tx);padding:6px 10px}
 #play svg{fill:currentColor}#bar span+span{display:flex;align-items:center}#zoomtl{font-size:13px!important}
-#tl{position:relative;height:56px;margin:4px 12px 8px;background:var(--s) center/100% 100%;touch-action:none;border-radius:4px;overflow:hidden;flex:none}
-#tl i{position:absolute;top:0;bottom:0}.in{border-inline:1px solid var(--bg)}.in.sel{border:2px solid var(--ac);border-inline-width:8px;border-radius:5px}.out{background:#111110d9}#head{width:2px;background:#fff}
-#list{display:flex;gap:6px;overflow-x:auto;padding:0 12px 8px;flex:none}#list button{white-space:nowrap;font-size:12px;padding:5px 9px;background:var(--s);color:var(--mu);font-variant-numeric:tabular-nums}#list button.sel{color:var(--ac)}
+
+
+
 .panel{display:none;background:var(--s);border-top:1px solid var(--line);padding:12px 16px;max-height:36vh;overflow:auto}.panel.on{display:block}.panel label{display:block;margin:10px 0}.hint{margin:0 0 10px;color:var(--mu);font-size:12px}
 input[type=checkbox]{accent-color:var(--ac);width:18px;height:18px;vertical-align:-4px;margin-right:8px}
 nav{display:flex;align-items:stretch;overflow-x:auto;background:var(--s);border-top:1px solid var(--line);padding:4px 4px calc(4px + env(safe-area-inset-bottom));flex:none;scrollbar-width:none}
@@ -39,38 +39,63 @@ h1{margin:18px 0 0;font-size:52px;line-height:1;font-weight:800;letter-spacing:.
 .sub{font-size:17px;margin-top:6px;text-transform:uppercase;letter-spacing:.14em}
 .feed{list-style:none;margin:auto 0;padding:0}.feed li{display:grid;grid-template-columns:40px 1fr auto;gap:8px;align-items:center;padding:13px 12px;margin:6px 0;background:var(--s);border-left:3px solid var(--ac)}
 .feed i{font-style:normal;color:var(--ac);font-weight:700}.feed b{text-transform:uppercase;letter-spacing:.05em}.feed span{color:var(--mu);font-size:13px}
-#tl{height:68px;border-radius:0;background-color:#000;background-size:100% 52px;background-repeat:no-repeat;background-position:center}
-#tl::before,#tl::after{content:"";position:absolute;left:0;right:0;height:5px;z-index:2;pointer-events:none;background:repeating-linear-gradient(90deg,transparent 0 5px,#f4f1ea66 5px 11px,transparent 11px 16px)}
-#tl::before{top:1.5px}#tl::after{bottom:1.5px}
-#tl i{top:8px;bottom:8px}.in.sel{border-radius:0}#head{background:var(--ac);top:0!important;bottom:0!important;z-index:3}
+
+
+
+
 input[type=checkbox]{accent-color:var(--ac)}#box i{background:#ff3b3026}
 nav button{text-transform:uppercase;letter-spacing:.04em}
 input[type=range]{width:100%;accent-color:var(--ac)}
-</style>
-<header class=ed><button id=close aria-label="Zapri"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button id=go>Zavrti reel</button></header>
+
+[hidden]{display:none!important}
+#stage{position:relative}#view{max-width:100%;max-height:100%;touch-action:none}
+#pool{position:fixed;left:0;top:0;width:2px;height:2px;overflow:hidden;opacity:.01;pointer-events:none}#pool video{width:2px;height:2px}
+#bar{padding:2px 10px}#bar button:disabled{opacity:.3}
+#tlwrap{position:relative;flex:none;background:#000;border-block:1px solid var(--line)}
+#tl{overflow-x:auto;overflow-y:hidden;scrollbar-width:none;padding:6px 0;height:134px;overflow-y:auto}#tl::-webkit-scrollbar{display:none}
+#cursor{position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--tx);pointer-events:none;z-index:4}
+#track{position:relative}.row{position:relative;margin-bottom:4px}
+.row.video{display:flex;height:56px}
+.clip{position:relative;flex:none;height:56px;box-shadow:inset 0 0 0 1px #000;background:var(--s2)}
+.clip .strip{display:flex;height:100%;overflow:hidden}.clip .strip span{flex:1;background:center/cover}
+.clip small{position:absolute;left:4px;bottom:2px;font-size:10px;background:#000a;padding:0 3px;pointer-events:none}
+.clip u{position:absolute;top:0;width:3px;height:14px;margin-left:-1px;background:var(--ac);pointer-events:none}
+.clip.sel,.tblock.sel{outline:2px solid var(--tx);outline-offset:-2px;z-index:2}
+.grip{position:absolute;top:0;bottom:0;width:18px;background:var(--tx);touch-action:none;z-index:3}.grip::after{content:"";position:absolute;left:8px;top:35%;bottom:35%;width:2px;background:#000}
+.grip.l{left:0}.grip.r{right:0}
+.row.texts{height:28px}.tblock{position:absolute;top:0;height:28px;background:#8a2be2;background:#2f5d8a;font-size:12px;padding:5px 8px;overflow:hidden;white-space:nowrap;border-radius:3px}
+.tblock .grip{width:14px}.tblock .grip::after{left:6px}
+.row.audio{height:20px;background:#1f4d3a;font-size:11px;padding:2px 8px;overflow:hidden;white-space:nowrap}
+.panel{max-height:44vh}.done{float:right;background:var(--ac);color:#fff;padding:6px 14px}
+.panel h3{margin:0 0 10px;font-size:13px;text-transform:uppercase;letter-spacing:.08em}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.wide{width:100%}
+#box{display:none;position:fixed;inset:0;z-index:8;background:#000;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:8px}
+#box canvas{max-width:100%;max-height:75vh;touch-action:none}#boxmark{position:fixed;display:none;border:2px solid var(--ac);background:#ff3b3026;pointer-events:none}
+#export-row{display:flex;gap:16px}
+#bar #zin,#bar #zout{font-size:24px;line-height:1;padding:4px 10px}
+nav .navfile{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:66px;font-size:11px;padding:8px 4px;text-transform:uppercase;letter-spacing:.04em}</style>
+<header class=ed><button id=close aria-label="Zapri"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button id=go>Izvozi</button></header>
 <div id=home><svg class=logo viewBox="8 8 84 84"><circle cx="50" cy="50" r="32.2" fill="none" stroke="#ff3b30" stroke-width="4.4"/><rect x="72.4" y="47.4" width="17.6" height="5.2" fill="#f4f1ea"/><rect x="55.2" y="49.4" width="17.2" height="1.3" fill="#f4f1ea"/><circle cx="60.8" cy="50.0" r="1.5" fill="#f4f1ea"/><circle cx="66.4" cy="50.0" r="1.5" fill="#f4f1ea"/><rect x="10.0" y="47.4" width="17.6" height="5.2" fill="#f4f1ea"/><rect x="27.6" y="49.4" width="17.2" height="1.3" fill="#f4f1ea"/><circle cx="39.2" cy="50.0" r="1.5" fill="#f4f1ea"/><circle cx="33.6" cy="50.0" r="1.5" fill="#f4f1ea"/><rect x="47.4" y="72.4" width="5.2" height="17.6" fill="#f4f1ea"/><rect x="49.4" y="55.2" width="1.3" height="17.2" fill="#f4f1ea"/><circle cx="50.0" cy="60.8" r="1.5" fill="#f4f1ea"/><circle cx="50.0" cy="66.4" r="1.5" fill="#f4f1ea"/><rect x="47.4" y="10.0" width="5.2" height="17.6" fill="#f4f1ea"/><rect x="49.4" y="27.6" width="1.3" height="17.2" fill="#f4f1ea"/><circle cx="50.0" cy="39.2" r="1.5" fill="#f4f1ea"/><circle cx="50.0" cy="33.6" r="1.5" fill="#f4f1ea"/><circle cx="50" cy="50" r="3.4" fill="#ff3b30"/></svg><h1>KILL<em>REEL</em></h1><p class=sub>Tvoji killi. Tvoj film.</p>
 <ol class=feed><li><i>01</i><b>Uvozi posnetek</b><span>iz galerije</span></li><li><i>02</i><b>Ulovi kille</b><span>obkroži enkrat</span></li><li><i>03</i><b>Zavrti reel</b><span>9:16 ali 16:9</span></li></ol>
-<label id=new>Uvozi posnetek<input type=file id=file accept="video/*"></label>
-<div class=foot><span>različica 12</span><button id=upd>Preveri posodobitve</button></div></div>
+<label id=new>Uvozi posnetek<input type=file id=file accept="video/*" multiple></label>
+<div class=foot><span>različica 13</span><button id=upd>Preveri posodobitve</button></div></div>
 <p id=status></p>
-<div id=stage class=ed><video id=v playsinline preload=auto></video></div>
-<div id=bar class=ed><span id=time></span><span><button id=zoomtl aria-label="Povečaj časovnico">1×</button><button id=play aria-label="Predvajaj"><svg viewBox="0 0 24 24"><path d="M7 5v14l12-7z"/></svg></button><button id=undo aria-label="Razveljavi"><svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5"/><path d="M4 12h10a6 6 0 0 1 6 6"/></svg></button></span></div>
-<div id=tl class=ed></div><div id=list class=ed></div>
-<div class="panel ed" id=p-format><label>Format <select id=fmt><option value=orig>Original<option value=v_blur>9:16 z zamegljenim ozadjem<option value=v_crop>9:16 obrezano<option value=h>16:9<option value=s>1:1</select></label></div>
-<div class="panel ed" id=p-speed><label>Hitrost <select id=speed><option>0.5<option>0.75<option selected>1<option>1.25<option>1.5<option>2</select></label></div>
-<div class="panel ed" id=p-look><label>Filter <select id=look><option value=none>Original<option value=vivid>Živahno<option value=bw>Črno-belo<option value=warm>Toplo</select></label></div>
-<div class="panel ed" id=p-text><input type=text id=title maxlength=80 placeholder="Napis na videu" style="width:100%"></div>
-<div class="panel ed" id=p-audio><label>Glasnost posnetka <input type=range id=vol min=0 max=200 value=100></label><label>Glasnost glasbe <input type=range id=mvol min=0 max=150 value=30></label><label><input type=checkbox id=mute> Utišaj original</label><label>Glasba <input type=file id=mf accept="audio/*"></label></div>
-<div class="panel ed" id=p-fx><label>Prehod med odseki <select id=trans><option value=none>Brez<option value=fade>Zatemnitev<option value=flash>Blisk</select></label><label><input type=checkbox id=zoom> Zoom ob killu</label><label><input type=checkbox id=slow> Počasni posnetek ob killu</label>
-<label><input type=checkbox id=each> Vsak odsek kot svoj video</label><p class=hint>Zoom in počasni posnetek delujeta pri trenutkih iz "Kili → Išči" ali gumba "Trenutek".</p></div>
-<div class="panel ed" id=p-kill>
-<p class=hint>1. Ustavi video, ko je na zaslonu napis ali ikona za kill/assist. 2. Označi primer in s prstom obkroži samo ta napis. 3. Išči.</p>
-<button id=pick>Označi primer</button> <button id=find>Išči</button> <button id=forget>Izbriši primere</button>
-<div id=examples></div>
-<label>Pred trenutkom <select id=pre><option>3<option selected>5<option>8<option>12</select> s &nbsp; po njem <select id=post><option>2<option selected>3<option>5<option>8</select> s</label>
-<label>Občutljivost <select id=sens><option value=0.7>Strogo<option value=0.55 selected>Normalno<option value=0.4>Ohlapno</select></label></div>
-
-<div id=box><i></i></div>
-<nav class=ed><button id=split><svg viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M8 8H4v8h4M16 8h4v8h-4"/></svg>Razreži</button><button id=del><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>Izbriši</button><button id=start><svg viewBox="0 0 24 24"><path d="M9 4H5v16h4"/><path d="M20 12H9m4-4-4 4 4 4"/></svg>Začetek</button><button id=end><svg viewBox="0 0 24 24"><path d="M15 4h4v16h-4"/><path d="M4 12h11m-4-4 4 4-4 4"/></svg>Konec</button><hr><button id=mark><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg>Trenutek</button><button data-p=kill><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/></svg>Kili</button><button id=auto><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7"/><path d="m16 14 5 3-5 3z"/></svg>Samodejno</button><button data-p=fx><svg viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 9-12h-6z"/></svg>Efekti</button><hr><button data-p=text><svg viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg>Napis</button><button data-p=audio><svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>Zvok</button><button data-p=format><svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="1.5"/><path d="M3 8v8M21 8v8"/></svg>Format</button><button data-p=speed><svg viewBox="0 0 24 24"><path d="M4 18a8 8 0 1 1 16 0"/><path d="m12 18 4-6"/></svg>Hitrost</button><button data-p=look><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4v16M15 5v14M18 7.5v9"/></svg>Filtri</button><hr><button id=left><svg viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6"/></svg>Prej</button><button id=right><svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>Kasneje</button><button id=reset><svg viewBox="0 0 24 24"><path d="M5 9a8 8 0 1 1-1 5"/><path d="M4 4v5h5"/></svg>Ponastavi</button></nav>
+<div id=stage class=ed><canvas id=view></canvas></div><div id=pool></div>
+<div id=bar class=ed><span id=time></span><button id=play aria-label="Predvajaj"></button><span><button id=zout aria-label="Pomanjšaj">−</button><button id=zin aria-label="Povečaj">+</button><button id=undo aria-label="Razveljavi"><svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5"/><path d="M4 12h10a6 6 0 0 1 6 6"/></svg></button><button id=redo aria-label="Ponovi"><svg viewBox="0 0 24 24"><path d="m15 7 5 5-5 5"/><path d="M20 12H10a6 6 0 0 0-6 6"/></svg></button></span></div>
+<div id=tlwrap class=ed><div id=tl><div id=track></div></div><div id=cursor></div></div>
+<div class="panel ed" id=p-speed><button class=done>Končano</button><h3>Hitrost odseka</h3><select id=speed class=wide><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="3">3×</option></select></div>
+<div class="panel ed" id=p-volume><button class=done>Končano</button><h3>Glasnost odseka</h3><input type=range id=vol min=0 max=200><p class=hint>0 utiša odsek. Nad 100 % se sliši šele v izvozu.</p></div>
+<div class="panel ed" id=p-text><button class=done>Končano</button><h3>Besedilo</h3><input type=text id=ttext maxlength=120 class=wide placeholder="Vpiši besedilo"><label>Velikost <input type=range id=tsize min=4 max=22></label><label>Barva <select id=tcolor><option value="#ffffff">Bela</option><option value="#ffe14a">Rumena</option><option value="#ff3b30">Rdeča</option><option value="#35d0ff">Modra</option><option value="#46e06a">Zelena</option></select> Slog <select id=tstyle><option value="outline">Obroba</option><option value="box">Okvir</option><option value="plain">Navadno</option></select></label><label><input type=checkbox id=tanim>Poskoči ob prikazu</label><p class=hint>Besedilo premakneš s prstom po videu, trajanje pa na časovnici.</p></div>
+<div class="panel ed" id=p-sticker><button class=done>Končano</button><h3>Nalepke</h3><div class=chips><button data-sticker="KILL">KILL</button><button data-sticker="HEADSHOT">HEADSHOT</button><button data-sticker="DOUBLE KILL">DOUBLE KILL</button><button data-sticker="ACE">ACE</button><button data-sticker="CLUTCH">CLUTCH</button><button data-sticker="GG">GG</button><button data-sticker="arrow">Puščica</button><button data-sticker="circle">Krog</button><button data-sticker="cross">Merek</button></div></div>
+<div class="panel ed" id=p-audio><button class=done>Končano</button><h3>Glasba</h3><label>Izberi pesem <input type=file id=mf accept="audio/*"></label><label>Glasnost glasbe <input type=range id=mvol min=0 max=150></label><button id=nomusic>Odstrani glasbo</button></div>
+<div class="panel ed" id=p-kill><button class=done>Končano</button><h3>Kili</h3><p class=hint>1. Postavi črto na trenutek, ko je viden napis ali ikona za kill. 2. Označi primer. 3. Išči po vseh posnetkih.</p><div class=chips><button id=pick>Označi primer</button><button id=find>Išči</button><button id=forget>Izbriši primere</button></div><div id=examples></div><label>Pred killom <select id=pre><option>3<option selected>5<option>8<option>12</select> s &nbsp; po njem <select id=post><option>2<option selected>3<option>5<option>8</select> s</label><label>Občutljivost <select id=sens><option value="0.7">Strogo</option><option value="0.55" selected>Normalno</option><option value="0.4">Ohlapno</option></select></label></div>
+<div class="panel ed" id=p-fx><button class=done>Končano</button><h3>Učinki</h3><label>Prehod med odseki <select id=trans><option value="none">Brez</option><option value="fade">Zatemnitev</option><option value="flash">Blisk</option></select></label><label><input type=checkbox id=zoom>Zoom ob killu</label><label><input type=checkbox id=slow>Počasni posnetek ob killu</label><label><input type=checkbox id=shake>Tresenje ob killu</label></div>
+<div class="panel ed" id=p-look><button class=done>Končano</button><h3>Filtri</h3><select id=look class=wide><option value="none">Original</option><option value="vivid">Živahno</option><option value="warm">Toplo</option><option value="cold">Hladno</option><option value="dark">Temno</option><option value="bw">Črno-belo</option></select></div>
+<div class="panel ed" id=p-format><button class=done>Končano</button><h3>Format</h3><select id=format class=wide><option value="orig">Original</option><option value="v_blur">9:16 z zamegljenim ozadjem</option><option value="v_crop">9:16 obrezano</option><option value="h">16:9</option><option value="s">1:1</option></select></div>
+<div class="panel ed" id=p-export><button class=done>Končano</button><h3>Izvoz</h3><label>Kakovost <select id=res><option value=720>720p<option value=1080 selected>1080p</select> &nbsp; Slike na sekundo <select id=fps><option selected>30<option>60</select></label><label><input type=checkbox id=each>Vsak odsek kot svoj video</label><button id=start class=wide>Zavrti reel</button></div>
+<nav class=ed id=nav-main><label class=navfile><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 9v6M9 12h6"/></svg>Dodaj<input type=file id=more accept="video/*" multiple hidden></label><button id=edit><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.5 7.5 20 18M8.5 16.5 20 6"/></svg>Uredi</button><button id=split><svg viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M8 8H4v8h4M16 8h4v8h-4"/></svg>Razreži</button><hr><button data-p=kill><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/></svg>Kili</button><button id=mark><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg>Trenutek</button><button id=keep><svg viewBox="0 0 24 24"><path d="M6 3v18M18 3v18M9 8h6M9 16h6"/></svg>Obdrži</button><button id=auto><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7"/><path d="m16 14 5 3-5 3z"/></svg>Samodejno</button><hr><button id=addtext><svg viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg>Besedilo</button><button data-p=sticker><svg viewBox="0 0 24 24"><path d="M4 4h16v10l-6 6H4z"/><path d="M14 20v-6h6"/></svg>Nalepke</button><button data-p=audio><svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>Glasba</button><button data-p=fx><svg viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 9-12h-6z"/></svg>Učinki</button><button data-p=look><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4v16M15 5v14M18 7.5v9"/></svg>Filtri</button><button data-p=format><svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="1.5"/><path d="M3 8v8M21 8v8"/></svg>Format</button></nav>
+<nav class=ed id=nav-clip hidden><button id=back><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>Nazaj</button><hr><button id=split2><svg viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M8 8H4v8h4M16 8h4v8h-4"/></svg>Razreži</button><button id=del><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>Izbriši</button><button id=dup><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 8V4H4v12h4"/></svg>Podvoji</button><button data-p=speed><svg viewBox="0 0 24 24"><path d="M4 18a8 8 0 1 1 16 0"/><path d="m12 18 4-6"/></svg>Hitrost</button><button data-p=volume><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9a4 4 0 0 1 0 6"/></svg>Glasnost</button><button id=left><svg viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6"/></svg>Prej</button><button id=right><svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>Kasneje</button></nav>
+<nav class=ed id=nav-text hidden><button id=back2><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>Nazaj</button><hr><button id=tedit><svg viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg>Uredi</button><button id=tdup><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 8V4H4v12h4"/></svg>Podvoji</button><button id=tdel><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>Izbriši</button></nav>
+<div id=box><p class=hint>S prstom obkroži napis ali ikono za kill.</p><canvas id=shot></canvas><button id=boxclose>Prekliči</button></div><div id=boxmark></div>
 <div id=over><div id=prog></div><div id=meter><div id=fill></div></div><div id=eta></div><p>Aplikacijo pusti odprto.</p><button id=cancel>Prekliči</button></div>
 <script src=app.js></script>

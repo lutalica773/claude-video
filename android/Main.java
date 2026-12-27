@@ -16,7 +16,7 @@ public class Main extends Activity {
     // novo ime repozitorija ima prednost, staro velja do preimenovanja
     private static final String[] SOURCES = {"https://raw.githubusercontent.com/lutalica773/killreel/main/",
         "https://raw.githubusercontent.com/lutalica773/claude-video/main/"};
-    private static final int WEB = 11;   // razlicica vgrajene strani
+    private static final int WEB = 13;   // razlicica vgrajene strani
     private WebView web;
     private ValueCallback<Uri[]> picker;
     private RandomAccessFile out;
@@ -57,7 +57,9 @@ public class Main extends Activity {
                 if (picker != null) picker.onReceiveValue(null);
                 picker = cb;
                 try {
-                    startActivityForResult(p.createIntent(), 1);
+                    Intent pick = p.createIntent();
+                    if (p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                    startActivityForResult(pick, 1);
                 } catch (Exception e) { picker = null; return false; }
                 return true;
             }
@@ -68,7 +70,12 @@ public class Main extends Activity {
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         if (req == 1 && picker != null) {
-            picker.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
+            Uri[] chosen = WebChromeClient.FileChooserParams.parseResult(res, data);
+            if (res == RESULT_OK && data != null && data.getClipData() != null) {
+                chosen = new Uri[data.getClipData().getItemCount()];
+                for (int i = 0; i < chosen.length; i++) chosen[i] = data.getClipData().getItemAt(i).getUri();
+            }
+            picker.onReceiveValue(chosen);
             picker = null;
         }
     }
