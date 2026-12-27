@@ -16,7 +16,7 @@ public class Main extends Activity {
     // novo ime repozitorija ima prednost, staro velja do preimenovanja
     private static final String[] SOURCES = {"https://raw.githubusercontent.com/lutalica773/killreel/main/",
         "https://raw.githubusercontent.com/lutalica773/claude-video/main/"};
-    private static final int WEB = 13;   // razlicica vgrajene strani
+    private static final int WEB = 16;   // razlicica vgrajene strani
     private WebView web;
     private ValueCallback<Uri[]> picker;
     private RandomAccessFile out;
@@ -149,7 +149,7 @@ public class Main extends Activity {
                         }
                         if (version(next) <= Math.max(WEB, version(dir()))) {
                             clear(next);
-                            say("Imaš najnovejšo različico.");
+                            say("You have the latest version.");
                             return;
                         }
                         download(SOURCE + "index.html" + fresh, new File(next, "index.html"));
@@ -160,7 +160,7 @@ public class Main extends Activity {
                         say("");
                     } catch (Exception e) {
                         clear(next);
-                        say("Posodobitev ni uspela. Preveri internet.");
+                        say("Update failed. Check your internet.");
                     }
                 }
             }.start();
@@ -205,7 +205,7 @@ public class Main extends Activity {
                 return "";
             } catch (Exception e) {
                 if (uri != null) getContentResolver().delete(uri, null, null);
-                return "Shranjevanje ni uspelo: " + e.getMessage();
+                return "Saving failed: " + e.getMessage();
             }
         }
         @JavascriptInterface public void busy(final boolean on) {

@@ -3,8 +3,8 @@ import {Input, ALL_FORMATS, BlobSource, VideoSampleSink, AudioSampleSink, Output
 
 const $ = id => document.getElementById(id), native = window.Android, RATE = 48000, PFPS = 30;
 const status = t => { $('status').textContent = t; clearTimeout(status.h); if (t) status.h = setTimeout(() => $('status').textContent = '', 6000); };
-window.onerror = (m, s, l) => status('Napaka: ' + m + ' (' + l + ')');
-window.onunhandledrejection = e => status('Napaka: ' + (e.reason && e.reason.message || e.reason));
+window.onerror = (m, s, l) => status('Error: ' + m + ' (' + l + ')');
+window.onunhandledrejection = e => status('Error: ' + (e.reason && e.reason.message || e.reason));
 const store = {get: k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} }};
 const fmtT = t => Math.floor(t / 60) + ':' + (t % 60).toFixed(1).padStart(4, '0');
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -181,18 +181,29 @@ function render() {
 function seekSource() {
   const i = itemAt(T); if (!i) return;
   const s = sources[i.c.src], k = clamp(Math.floor((T - i.start) * PFPS), 0, i.p.times.length - 1);
-  if (current !== s) { current?.el.pause(); current = s; }
+  if (current !== s) { activeEl?.pause(); current = s; }
   const target = i.p.times[k];
   if (Math.abs(s.el.currentTime - target) > .02) s.el.currentTime = target;
 }
-let playingItem = null, hold = null, held_ = new Set();
+// drugi predvajalnik vnaprej poisce zacetek naslednjega odseka, da pri preklopu ni cakanja
+let activeEl = null, playingItem = null, hold = null, held_ = new Set();
+function prepare(i) {
+  const n = layout.items[layout.items.indexOf(i) + 1];
+  if (!n || joined(i, n)) return;
+  const s = sources[n.c.src];
+  s.alt.pause(); s.alt.currentTime = n.p.times[0];
+}
+const joined = (a, b) => a.c.src === b.c.src && Math.abs(a.c.b - b.c.a) < .05;
 function startItem(i, at) {
-  const s = sources[i.c.src];
-  current?.el.pause(); current = s; playingItem = i; hold = null; held_ = new Set(i.p.holds.filter(h => h[1] <= at * PFPS).map(h => h[0]));
-  s.el.currentTime = i.p.times[clamp(Math.floor(at * PFPS), 0, i.p.times.length - 1)];
+  const s = sources[i.c.src], target = i.p.times[clamp(Math.floor(at * PFPS), 0, i.p.times.length - 1)];
+  const ready = !s.alt.seeking && s.alt.readyState >= 2 && Math.abs(s.alt.currentTime - target) < .08;
+  if (ready) [s.el, s.alt] = [s.alt, s.el];
+  activeEl?.pause(); activeEl = s.el; current = s; playingItem = i; hold = null; held_ = new Set(i.p.holds.filter(h => h[1] <= at * PFPS).map(h => h[0]));
+  if (!ready) s.el.currentTime = target;
   s.el.muted = !i.c.vol; s.el.volume = Math.min(1, i.c.vol / 100);
   s.el.playbackRate = i.p.rates[0] || 1;
   s.el.play().catch(() => { s.el.muted = true; s.el.play().catch(() => stop()); });
+  prepare(i);
 }
 function play() {
   if (!P.clips.length) return;
@@ -201,7 +212,7 @@ function play() {
   if (music) { music.el.currentTime = (P.mstart + T) % (music.el.duration || 1); music.el.volume = Math.min(1, P.mvol / 100); music.el.play().catch(() => {}); }
   setPlayIcon();
 }
-function stop() { playing = false; hold = null; current?.el.pause(); music?.el.pause(); setPlayIcon(); }
+function stop() { playing = false; hold = null; activeEl?.pause(); current?.el.pause(); music?.el.pause(); setPlayIcon(); }
 function follow() {
   const i = playingItem, s = sources[i.c.src], cur = s.el.currentTime, times = i.p.times;
   if (hold) {
@@ -212,7 +223,10 @@ function follow() {
   if (cur >= i.c.b - .05 || s.el.ended) {
     const n = layout.items[layout.items.indexOf(i) + 1];
     if (!n) { T = layout.total; return stop(); }
-    T = n.start; return startItem(n, 0);
+    T = n.start;
+    // razrezan odsek, ki se nadaljuje, tece naprej brez iskanja
+    if (joined(i, n) && !s.el.ended) { playingItem = n; held_ = new Set(); s.el.muted = !n.c.vol; s.el.volume = Math.min(1, n.c.vol / 100); prepare(n); return; }
+    return startItem(n, 0);
   }
   if (s.el.seeking) return;
   let lo = 0, hi = times.length - 1;
@@ -313,7 +327,7 @@ function drawTimeline() {
   for (const o of P.texts) {
     const e = document.createElement('div'); e.className = 'tblock' + (sel?.type === 'text' && sel.id === o.id ? ' sel' : ''); e.dataset.text = o.id;
     e.style.top = lane.get(o) * 30 + 'px'; e.style.left = o.start * pps + 'px'; e.style.width = o.dur * pps + 'px';
-    e.textContent = o.img ? '▣ slika' : o.shape ? {circle: '◯ krog', arrow: '↘ puščica', cross: '⌖ merek'}[o.shape] : o.text;
+    e.textContent = o.img ? '▣ image' : o.shape ? {circle: '◯ circle', arrow: '↘ arrow', cross: '⌖ crosshair'}[o.shape] : o.text;
     e.onclick = () => { sel = {type: 'text', id: o.id}; T = clamp(T, o.start, o.start + o.dur - .05); seekSource(); refresh(); scrollToT(); };
     if (sel?.type === 'text' && sel.id === o.id) {
       handle(e, 'l', () => { const st = o.start, end = o.start + o.dur; return d => { o.start = clamp(st + d, 0, end - .3); o.dur = end - o.start; }; });
@@ -355,11 +369,11 @@ $('edit').onclick = () => { const i = itemAt(T); if (i) { sel = {type: 'clip', i
 $('split').onclick = () => commit(() => {
   const i = itemAt(T); if (!i) return;
   const k = clamp(Math.round((T - i.start) * PFPS), 0, i.p.times.length - 1), at = i.p.times[k];
-  if (at < i.c.a + .15 || at > i.c.b - .15) return status('Premakni črto bolj proti sredini odseka.');
+  if (at < i.c.a + .15 || at > i.c.b - .15) return status('Move the playhead closer to the middle of the clip.');
   const n = {...i.c, id: nextId++, a: at};
   i.c.b = at; P.clips.splice(P.clips.indexOf(i.c) + 1, 0, n); sel = {type: 'clip', id: n.id};
 });
-$('del').onclick = () => commit(() => { const c = clip(); if (!c) return; if (P.clips.length === 1) return status('Zadnjega odseka ne moreš izbrisati.'); P.clips.splice(P.clips.indexOf(c), 1); sel = null; });
+$('del').onclick = () => commit(() => { const c = clip(); if (!c) return; if (P.clips.length === 1) return status('You can’t delete the last clip.'); P.clips.splice(P.clips.indexOf(c), 1); sel = null; });
 $('dup').onclick = () => commit(() => { const c = clip(); if (!c) return; const n = {...c, id: nextId++}; P.clips.splice(P.clips.indexOf(c) + 1, 0, n); sel = {type: 'clip', id: n.id}; });
 const move = d => () => commit(() => { const c = clip(); if (!c) return; const n = P.clips.indexOf(c), j = n + d; if (j >= 0 && j < P.clips.length) [P.clips[n], P.clips[j]] = [P.clips[j], P.clips[n]]; });
 $('left').onclick = move(-1); $('right').onclick = move(1);
@@ -373,7 +387,7 @@ $('sfx').addEventListener('change', () => { if (P.sfx !== 'none') { actx ||= new
 function addText(extra) {
   stop();
   commit(() => {
-    const o = {id: nextId++, text: 'Tvoje besedilo', start: Math.floor(T * 10) / 10, dur: 2.5, x: .5, y: .22, size: 9, color: '#ffffff', style: 'outline', anim: true, ...extra};
+    const o = {id: nextId++, text: 'Your text', start: Math.floor(T * 10) / 10, dur: 2.5, x: .5, y: .22, size: 9, color: '#ffffff', style: 'outline', anim: true, ...extra};
     P.texts.push(o); sel = {type: 'text', id: o.id};
   });
 }
@@ -391,7 +405,7 @@ $('tanim').onchange = () => commit(() => { const o = text(); if (o) o.anim = $('
 $('imgf').onchange = async () => {
   const f = $('imgf').files[0]; $('imgf').value = ''; if (!f) return;
   try { const key = f.name + '/' + f.size; images.set(key, await createImageBitmap(f)); addText({img: key, text: '', size: 8, x: .5, y: .12, dur: 4, anim: false}); openPanel('text'); }
-  catch (e) { status('Te slike ne morem odpreti.'); }
+  catch (e) { status('Can’t open this image.'); }
 };
 $('wholething').onclick = () => commit(() => { const o = text(); if (o) { o.start = 0; o.dur = layout.total; } });
 $('tedit').onclick = () => openPanel('text');
@@ -409,15 +423,14 @@ $('nomusic').onclick = () => { stop(); music = null; $('mf').value = ''; refresh
 async function load(file) {
   const input = new Input({formats: ALL_FORMATS, source: new BlobSource(file)});
   const vt = await input.getPrimaryVideoTrack();
-  if (!vt) throw new Error('V datoteki ni videa.');
-  if (!await vt.canDecode()) throw new Error('Telefon tega formata ne zna odpreti.');
+  if (!vt) throw new Error('No video in this file.');
+  if (!await vt.canDecode()) throw new Error('The phone can’t open this format.');
   let at = await input.getPrimaryAudioTrack();
   if (at && !await at.canDecode()) at = null;
   const t0 = await vt.getFirstTimestamp();
-  const el = document.createElement('video');
-  el.playsInline = true; el.preload = 'auto'; el.src = URL.createObjectURL(file); $('pool').appendChild(el);
-  el.onseeked = el.onloadeddata = () => {};
-  return {file, name: file.name, el, input, vt, at, t0, dur: await input.computeDuration() - t0, w: await vt.getDisplayWidth(), h: await vt.getDisplayHeight(), thumbs: []};
+  const url = URL.createObjectURL(file);
+  const [el, alt] = [0, 1].map(() => { const v = document.createElement('video'); v.playsInline = true; v.preload = 'auto'; v.src = url; $('pool').appendChild(v); return v; });
+  return {file, name: file.name, el, alt, input, vt, at, t0, dur: await input.computeDuration() - t0, w: await vt.getDisplayWidth(), h: await vt.getDisplayHeight(), thumbs: []};
 }
 async function thumbs(s) {
   const n = clamp(Math.ceil(s.dur / 3), 8, 60), c = document.createElement('canvas'); c.width = c.height = 64;
@@ -433,15 +446,15 @@ let held = false;
 async function addFiles(files) {
   const fresh = !sources.length;
   for (const f of files) {
-    status('Odpiram ' + f.name + '...');
+    status('Opening ' + f.name + '...');
     try {
       const s = await load(f); sources.push(s); held = fresh;
       const c = {id: nextId++, src: sources.length - 1, a: 0, b: s.dur, speed: 1, vol: 100};
       document.body.classList.add('open');
       if (P.clips.length) commit(() => P.clips.push(c)); else { P.clips.push(c); refresh(); }
-      status(s.at ? '' : 'Video je brez zvoka (ali ga telefon ne zna prebrati).');
+      status(s.at ? '' : 'This video has no sound (or the phone can’t read it).');
       if (fresh && f === files[files.length - 1]) { held = false; s.el.currentTime = .01; recover(); save(); }
-    } catch (e) { status('Napaka: ' + e.message); }
+    } catch (e) { status('Error: ' + e.message); }
   }
   held = false;
   for (const s of sources) if (!s.thumbs.length) await thumbs(s);
@@ -450,7 +463,7 @@ $('file').onchange = async () => { const f = [...$('file').files]; $('file').val
 $('more').onchange = async () => { const f = [...$('more').files]; $('more').value = ''; stop(); await addFiles(f); };
 $('close').onclick = () => {
   if (busy) return;
-  stop(); for (const s of sources) { s.el.removeAttribute('src'); s.el.load(); }
+  stop(); for (const s of sources) for (const v of [s.el, s.alt]) { v.removeAttribute('src'); v.load(); }
   sources.length = 0; $('pool').innerHTML = ''; P = blank(); undoStack = []; redoStack = []; sel = null; T = 0; current = null; music = null;
   syncControls(); openPanel(''); relayout(); document.body.classList.remove('open');
 };
@@ -458,8 +471,8 @@ $('close').onclick = () => {
 // ---------------- analiza: kili, trenutki, samodejno ----------------
 function work(t) { busy = true; cancel = false; stop(); $('over').style.display = 'flex'; $('prog').textContent = t; native?.busy(true); }
 function idle() { busy = false; $('over').style.display = 'none'; native?.busy(false); }
-$('cancel').onclick = () => { cancel = true; $('prog').textContent = 'Prekinjam...'; };
-const stopIf = () => { if (cancel) throw new Error('Prekinjeno'); };
+$('cancel').onclick = () => { cancel = true; $('prog').textContent = 'Cancelling...'; };
+const stopIf = () => { if (cancel) throw new Error('Cancelled'); };
 const used = () => [...new Set(P.clips.map(c => c.src))];
 
 // novi odseki okoli trenutkov, po vrstnem redu posnetkov
@@ -478,12 +491,12 @@ $('mark').onclick = () => commit(() => {
   const i = itemAt(T); if (!i) return;
   const at = i.p.times[clamp(Math.round((T - i.start) * PFPS), 0, i.p.times.length - 1)];
   (P.moments[i.c.src] ||= []).push(at); P.moments[i.c.src].sort((a, b) => a - b);
-  status('Trenutek označen. "Obdrži trenutke" izreže vse ostalo.');
+  status('Moment marked. "Keep" cuts out everything else.');
 });
 $('keep').onclick = () => commit(() => {
   const ev = {};
   for (const [src, list] of Object.entries(P.moments)) if (list.length) ev[src] = list.map(m => [m, m]);
-  if (!Object.keys(ev).length) return status('Najprej označi trenutke ali poišči kille.');
+  if (!Object.keys(ev).length) return status('Mark moments or find kills first.');
   P.clips = clipsAround(ev, +$('pre').value, +$('post').value); sel = null; T = 0; openPanel('');
 });
 
@@ -532,23 +545,23 @@ function choose(done) {
   };
   shot.onpointerup = () => {
     box.style.display = 'none'; mark.style.display = 'none';
-    if (!rect || rect[2] < .02 || rect[3] < .01) return status('Območje je premajhno, poskusi znova.');
+    if (!rect || rect[2] < .02 || rect[3] < .01) return status('Area too small, try again.');
     done(full, rect);
   };
 }
 $('pick').onclick = () => choose((full, rect) => {
     const sig = signature(full, rect);
-    if (!sig) return status('V območju ni nič razločnega, obkroži napis.');
+    if (!sig) return status('Nothing distinct there, circle the kill banner.');
     examples.push({rect, sig: Array.from(sig, q => Math.round(q * 1e4) / 1e4)}); examples = examples.slice(-8);
-    store.set('examples', JSON.stringify(examples)); showExamples(); status('Primer shranjen. Pritisni Išči.');
+    store.set('examples', JSON.stringify(examples)); showExamples(); status('Example saved. Press Search.');
 });
-$('inset').onclick = () => choose((full, rect) => { commit(() => { P.inset = rect; if (P.format === 'orig' || P.format === 'h') P.format = 'v_blur'; }); syncControls(); status('Ta del je zdaj povečan na videu.'); });
+$('inset').onclick = () => choose((full, rect) => { commit(() => { P.inset = rect; if (P.format === 'orig' || P.format === 'h') P.format = 'v_blur'; }); syncControls(); status('That area is now enlarged on the video.'); });
 $('noinset').onclick = () => commit(() => P.inset = null);
 $('boxclose').onclick = () => $('box').style.display = 'none';
 $('forget').onclick = () => { examples = []; store.set('examples', '[]'); showExamples(); };
 $('find').onclick = async () => {
-  if (!examples.length) return status('Najprej označi vsaj en primer.');
-  work('Iščem trenutke...');
+  if (!examples.length) return status('Add at least one example first.');
+  work('Searching for kills...');
   try {
     const found = {}, limit = +$('sens').value, list = used(); let count = 0;
     for (const [n, src] of list.entries()) {
@@ -563,20 +576,20 @@ $('find').onclick = async () => {
             if (events.length && t - events.at(-1)[1] <= 2) events.at(-1)[1] = t; else events.push([t, t]);
           }
         }
-        if (++i % 10 === 0) { $('prog').textContent = (list.length > 1 ? `Video ${n + 1}/${list.length} · ` : '') + 'Iščem trenutke ' + Math.round(100 * i / total) + ' %'; await new Promise(r => setTimeout(r)); }
+        if (++i % 10 === 0) { $('prog').textContent = (list.length > 1 ? `Video ${n + 1}/${list.length} · ` : '') + 'Searching ' + Math.round(100 * i / total) + ' %'; await new Promise(r => setTimeout(r)); }
       }
       if (events.length) { found[src] = events; count += events.length; }
     }
-    if (!count) status('Nič ni bilo najdeno. Izberi "Ohlapno" ali označi nov primer.');
+    if (!count) status('Nothing found. Choose "Loose" or add a new example.');
     else {
       commit(() => { P.moments = Object.fromEntries(Object.entries(found).map(([k, v]) => [k, v.map(e => e[0])])); P.clips = clipsAround(found, +$('pre').value, +$('post').value); sel = null; T = 0; });
-      openPanel(''); status('Najdenih trenutkov: ' + count + '. Preglej jih in izvozi.');
+      openPanel(''); status('Kills found: ' + count + '. Check them and export.');
     }
   } catch (e) { status(e.message); }
   idle();
 };
 $('auto').onclick = async () => {
-  work('Analiziram...');
+  work('Analysing...');
   try {
     const out = [], list = used();
     for (const [num, src] of list.entries()) {
@@ -592,7 +605,7 @@ $('auto').onclick = async () => {
           if (prev) for (let j = 0; j < d.length; j += 4) motion[k] += Math.abs(d[j + 1] - prev[j + 1]);
           prev = d;
         }
-        $('prog').textContent = label + 'Analiziram sliko ' + Math.round(100 * ++k / n) + ' %';
+        $('prog').textContent = label + 'Analysing ' + Math.round(100 * ++k / n) + ' %';
       }
       if (s.at) { const sink = new AudioSampleSink(s.at); for (let j = 0; j < n; j++) { stopIf(); for await (const a of sink.samples(s.t0 + j * step, s.t0 + j * step + .1)) { const o = {planeIndex: 0, format: 'f32-planar'}, data = new Float32Array(a.allocationSize(o) / 4); a.copyTo(data, o); a.close(); for (const q of data) loud[j] += q * q; cnt[j] += data.length; } } }
       const norm = a => { const m = a.reduce((p, q) => p + q, 0) / a.length || 1; return a.map(q => q / m); };
@@ -607,7 +620,7 @@ $('auto').onclick = async () => {
       for (const [a, b] of s.dur <= 8 ? [[0, s.dur]] : picked) if (last && a - last.b < .3) last.b = b; else { last = {id: nextId++, src, a, b, speed: 1, vol: 100}; out.push(last); }
     }
     commit(() => { P.clips = out; sel = null; T = 0; });
-    openPanel(''); status('Izbrani najbolj živahni deli. Preglej jih.');
+    openPanel(''); status('Picked the most active parts. Check them.');
   } catch (e) { status(e.message); }
   idle();
 };
@@ -647,19 +660,19 @@ function beatFit(b, per) {
   return out;
 }
 async function syncBeats() {
-  if (!music) { openPanel('audio'); return status('Najprej izberi glasbo.'); }
-  work('Poslušam ritem...');
+  if (!music) { openPanel('audio'); return status('Choose music first.'); }
+  work('Listening for the beat...');
   try {
     const b = await findBeats(music.file);
     commit(() => { P.mstart = b.first; P.slow = false; P.ramp = false; P.freeze = false; P.clips = beatFit(b, +$('beats').value); });
-    T = 0; refresh(); openPanel(''); status('Usklajeno na ritem (' + b.bpm + ' BPM).');
-  } catch (e) { status('Glasbe ne morem prebrati.'); }
+    T = 0; refresh(); openPanel(''); status('Synced to the beat (' + b.bpm + ' BPM).');
+  } catch (e) { status('Can’t read this music file.'); }
   idle();
 }
 $('sync').onclick = syncBeats;
 // en gumb: montaza iz oznacenih killov
 $('montage').onclick = async () => {
-  if (!Object.values(P.moments).some(m => m.length)) { if (examples.length) await $('find').onclick(); else { openPanel('kill'); return status('Za montažo najprej poišči kille (označi primer).'); } }
+  if (!Object.values(P.moments).some(m => m.length)) { if (examples.length) await $('find').onclick(); else { openPanel('kill'); return status('Find kills first (add an example).'); } }
   if (!Object.values(P.moments).some(m => m.length)) return;
   commit(() => {
     const ev = {}; for (const [src, list] of Object.entries(P.moments)) if (list.length) ev[src] = list.map(m => [m, m]);
@@ -667,7 +680,7 @@ $('montage').onclick = async () => {
   });
   T = 0; syncControls(); refresh();
   if (music) await syncBeats();
-  openPanel(''); status('Montaža je pripravljena. Predvajaj jo in izvozi.');
+  openPanel(''); status('Your montage is ready. Play it, then export.');
 };
 
 // ---------------- shranjevanje dela ----------------
@@ -676,7 +689,7 @@ function save() { if (!held && sources.length && P.clips.length) { const k = key
 function recover() {
   try {
     const old = JSON.parse(store.get(key()) || 'null');
-    if (old && old.clips?.every(c => c.src < sources.length)) { P = {...blank(), ...old}; nextId = Math.max(0, ...P.clips.map(c => c.id), ...P.texts.map(o => o.id)) + 1; undoStack = []; sel = null; syncControls(); refresh(); status('Obnovljeno delo na tem posnetku.'); }
+    if (old && old.clips?.every(c => c.src < sources.length)) { P = {...blank(), ...old}; nextId = Math.max(0, ...P.clips.map(c => c.id), ...P.texts.map(o => o.id)) + 1; undoStack = []; sel = null; syncControls(); refresh(); status('Restored your work on this video.'); }
   } catch (e) {}
 }
 
@@ -715,11 +728,11 @@ async function exportVideo(only, suffix, label) {
   if (music) song = await new OfflineAudioContext(2, 1, RATE).decodeAudioData(await music.file.arrayBuffer());
   const vcodec = await getFirstEncodableVideoCodec(['avc', 'vp9', 'vp8'], {width: W, height: H});
   const acodec = await getFirstEncodableAudioCodec(['aac', 'opus'], {numberOfChannels: 2, sampleRate: RATE});
-  if (!vcodec) throw new Error('Telefon ne zna zakodirati videa te velikosti. Izberi 720p.');
+  if (!vcodec) throw new Error('The phone can’t encode this size. Choose 720p.');
   const chunks = [];
-  if (native && !native.begin()) throw new Error('Ne morem ustvariti datoteke.');
+  if (native && !native.begin()) throw new Error('Can’t create the file.');
   const target = new StreamTarget(new WritableStream({write(c) {
-    if (native) { if (!native.write(c.position, b64(c.data))) throw new Error('Ni prostora na telefonu.'); }
+    if (native) { if (!native.write(c.position, b64(c.data))) throw new Error('Not enough storage.'); }
     else chunks.push({p: c.position, d: c.data.slice()});
   }}), {chunked: true, chunkSize: 1 << 20});
   const out = new Output({format: new Mp4OutputFormat({fastStart: false}), target});
@@ -767,27 +780,27 @@ async function exportVideo(only, suffix, label) {
           const smp = new AudioSample({data, format: 'f32-planar', numberOfChannels: 2, sampleRate: RATE, timestamp: samples / RATE});
           await as.add(smp); smp.close(); samples = end;
         }
-        if (k % 10 === 0) { $('prog').textContent = label + 'Izvažam ' + Math.round(100 * frame / all) + ' %'; await new Promise(r => setTimeout(r)); }
+        if (k % 10 === 0) { $('prog').textContent = label + 'Exporting ' + Math.round(100 * frame / all) + ' %'; await new Promise(r => setTimeout(r)); }
       }
       last?.close(); await frames.return(); await sound.close();
     }
     await out.finalize();
   } catch (e) { await out.cancel().catch(() => {}); native?.abort(); throw e; }
   const name = 'KillReel_' + new Date().toISOString().replace(/\D/g, '').slice(0, 14) + suffix + '.mp4';
-  if (native) { const err = native.finish(name); if (err) throw new Error(err); return 'Shranjeno v Galerijo (Movies/KillReel): ' + name; }
+  if (native) { const err = native.finish(name); if (err) throw new Error(err); return 'Saved to Gallery (Movies/KillReel): ' + name; }
   const buf = new Uint8Array(Math.max(...chunks.map(c => c.p + c.d.length))); chunks.forEach(c => buf.set(c.d, c.p));
   window.result = new Blob([buf], {type: 'video/mp4'}); (window.results ||= []).push(window.result);
-  return 'Izvoženo (' + (buf.length / 1e6).toFixed(1) + ' MB)';
+  return 'Exported (' + (buf.length / 1e6).toFixed(1) + ' MB)';
 }
 $('go').onclick = () => { stop(); openPanel('export'); };
 $('start').onclick = async () => {
-  openPanel(''); work('Pripravljam izvoz...');
+  openPanel(''); work('Preparing export...');
   try {
     if ($('each').checked && layout.items.length > 1) {
       for (const [i, item] of layout.items.entries()) await exportVideo([item], '_' + (i + 1), `Video ${i + 1}/${layout.items.length} · `);
-      status('Shranjenih videov: ' + layout.items.length + (native ? ' (Galerija, Movies/KillReel)' : ''));
+      status('Videos saved: ' + layout.items.length + (native ? ' (Gallery, Movies/KillReel)' : ''));
     } else status(await exportVideo(null, '', ''));
-  } catch (e) { status('Napaka: ' + e.message); }
+  } catch (e) { status('Error: ' + e.message); }
   idle(); seekSource();
 };
 
@@ -798,11 +811,11 @@ new MutationObserver(() => {
   if (!m) { $('fill').style.width = '0'; $('eta').textContent = ''; mark = null; return; }
   const pct = +m[2]; $('fill').style.width = pct + '%';
   if (!mark || mark.what !== m[1] || pct < mark.pct) mark = {what: m[1], pct, t: Date.now()};
-  if (pct - mark.pct >= 3) { const left = Math.round((Date.now() - mark.t) / (pct - mark.pct) * (100 - pct) / 1000); $('eta').textContent = 'še približno ' + (left >= 60 ? Math.ceil(left / 60) + ' min' : left + ' s'); }
+  if (pct - mark.pct >= 3) { const left = Math.round((Date.now() - mark.t) / (pct - mark.pct) * (100 - pct) / 1000); $('eta').textContent = 'about ' + (left >= 60 ? Math.ceil(left / 60) + ' min left' : left + ' s left'); }
 }).observe($('prog'), {childList: true});
 
 // posodobitve
 window.updated = msg => { if (msg) status(msg); else location.reload(); };
-$('upd').onclick = () => { if (!native?.update) return status('Posodabljanje deluje samo v aplikaciji.'); status('Preverjam posodobitve...'); native.update(); };
+$('upd').onclick = () => { if (!native?.update) return status('Updates work only in the app.'); status('Checking for updates...'); native.update(); };
 setPlayIcon(); syncControls(); loop();
 if (native?.ready) native.ready();
