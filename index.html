@@ -1,0 +1,56 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Claude Video</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;max-width:600px;height:100dvh;display:flex;flex-direction:column;background:#000;color:#eee;font:14px system-ui;overflow:hidden}
+header{display:flex;align-items:center;gap:10px;padding:8px 12px}header a{color:#fff;font-size:26px;text-decoration:none}header b{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+button,select,input[type=text]{background:#1c1c1f;color:#eee;border:0;border-radius:10px;padding:10px 12px;font:inherit}
+#go{background:#22d3ee;color:#000;font-weight:700;padding:8px 18px}#go:disabled{opacity:.5}
+#status,#result{margin:0;padding:2px 12px;color:#9ca3af;text-align:center;font-size:12px}#result a{color:#22d3ee;font-size:16px}
+#stage{flex:1;min-height:0;display:flex;justify-content:center;align-items:center}video{max-width:100%;max-height:100%}
+#bar{display:flex;align-items:center;justify-content:space-between;padding:4px 12px;font-size:12px}#bar button{background:none;font-size:20px;padding:4px 10px}
+#tl{position:relative;height:60px;margin:6px 12px;background:#222 center/100% 100%;touch-action:none;border-radius:8px;overflow:hidden;flex:none}
+#tl i{position:absolute;top:0;bottom:0}.in{border:2px solid #fff8;border-radius:6px}.in.sel{border:3px solid #fff}.out{background:#000c}#head{width:3px;background:#fff;box-shadow:0 0 6px #000}
+#list{display:flex;gap:6px;overflow-x:auto;padding:0 12px 6px;flex:none}#list button{white-space:nowrap;font-size:12px;padding:6px 10px}
+.panel{display:none;background:#121214;padding:12px;border-radius:16px 16px 0 0;max-height:38vh;overflow:auto}.panel.on{display:block}.panel label{display:block;margin:8px 0}
+nav{display:flex;overflow-x:auto;background:#0b0b0c;padding:6px 4px calc(6px + env(safe-area-inset-bottom));flex:none}
+nav button{background:none;display:flex;flex-direction:column;align-items:center;min-width:72px;font-size:11px;padding:6px}nav button span{font-size:22px;line-height:28px}nav button.on{color:#22d3ee}
+
+body:not(.open) .ed{display:none!important}body.open #home{display:none}
+#home{flex:1;display:flex;flex-direction:column;justify-content:center;padding:24px;text-align:center}
+#new{background:linear-gradient(135deg,#22d3ee,#818cf8);color:#000;font-weight:800;font-size:20px;padding:40px;border-radius:20px}
+#file{display:none}#list button.sel{outline:2px solid #facc15}
+#over{display:none;position:fixed;inset:0;background:#000d;z-index:9;flex-direction:column;align-items:center;justify-content:center;gap:20px;font-size:18px}
+
+#home{justify-content:flex-start;padding-top:8vh;overflow:auto;background:radial-gradient(circle at 50% 0,#312e81 0,#0b0b14 45%,#000 75%)}
+.logo{width:84px;height:84px;margin:0 auto;border-radius:24px;background:linear-gradient(135deg,#f472b6,#818cf8,#22d3ee);display:flex;align-items:center;justify-content:center;font-size:36px;color:#fff;box-shadow:0 10px 40px #818cf866;flex:none}
+h1{margin:16px 0 4px;font-size:28px}.sub{color:#a5b4fc;margin:0 0 28px}
+#new{display:block;background:linear-gradient(135deg,#f472b6,#818cf8,#22d3ee);color:#fff;box-shadow:0 8px 30px #818cf855}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}.cards div{color:#9ca3af;font-size:12px}.cards span{display:block;font-size:24px;margin-bottom:4px}
+#meter{width:70%;height:10px;background:#ffffff22;border-radius:9px;overflow:hidden}#fill{height:100%;width:0;background:linear-gradient(90deg,#f472b6,#22d3ee);transition:width .3s}
+#eta{color:#a5b4fc;font-size:14px;min-height:18px}
+
+.hint{margin:0 0 8px;color:#9ca3af;font-size:12px}#examples{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}#examples canvas{height:34px;border:1px solid #555;border-radius:4px}
+#box{display:none;position:fixed;z-index:8;touch-action:none;outline:2px dashed #22d3ee}#box i{position:absolute;border:2px solid #facc15;background:#facc1533}
+</style><header class=ed><a id=close>&#10005;</a><b></b><button id=go>Izvozi</button></header>
+<div id=home><div class=logo>&#9654;</div><h1>Claude Video</h1><p class=sub>Montaža na telefonu, brez nalaganja na splet</p>
+<label id=new>&#65291; Nov projekt<input type=file id=file accept="video/*"></label>
+<div class=cards><div><span>&#9986;</span>Razreži</div><div><span>&#10024;</span>Samodejno</div><div><span>&#9645;</span>9:16</div></div>
+<button id=upd>&#8635; Posodobi aplikacijo</button><p><small>različica 6</small></p></div>
+<p id=status></p>
+<div id=stage class=ed><video id=v playsinline preload=auto></video></div>
+<div id=bar class=ed><span id=time></span><button id=play>&#9654;</button><button id=undo>&#8630;</button></div>
+<div id=tl class=ed></div><div id=list class=ed></div>
+<div class="panel ed" id=p-format><label>Format <select id=fmt><option value=orig>Original<option value=v_blur>9:16 z zamegljenim ozadjem<option value=v_crop>9:16 obrezano<option value=h>16:9<option value=s>1:1</select></label></div>
+<div class="panel ed" id=p-speed><label>Hitrost <select id=speed><option>0.5<option>0.75<option selected>1<option>1.25<option>1.5<option>2</select></label></div>
+<div class="panel ed" id=p-look><label>Filter <select id=look><option value=none>Original<option value=vivid>Živahno<option value=bw>Črno-belo<option value=warm>Toplo</select></label></div>
+<div class="panel ed" id=p-text><input type=text id=title maxlength=80 placeholder="Napis na videu" style="width:100%"></div>
+<div class="panel ed" id=p-audio><label><input type=checkbox id=mute> Utišaj original</label><label>Glasba <input type=file id=mf accept="audio/*"></label></div>
+<div class="panel ed" id=p-kill>
+<p class=hint>1. Ustavi video, ko je na zaslonu napis ali ikona za kill/assist. 2. Označi primer in s prstom obkroži samo ta napis. 3. Išči.</p>
+<button id=pick>&#9634; Označi primer</button> <button id=find>&#128269; Išči</button> <button id=forget>Izbriši primere</button>
+<div id=examples></div>
+<label>Pred trenutkom <select id=pre><option>3<option selected>5<option>8<option>12</select> s &nbsp; po njem <select id=post><option>2<option selected>3<option>5<option>8</select> s</label>
+<label>Občutljivost <select id=sens><option value=0.7>Strogo<option value=0.55 selected>Normalno<option value=0.4>Ohlapno</select></label></div>
+<div id=box><i></i></div>
+<nav class=ed><button data-p=kill><span>&#127919;</span>Kili</button><button id=mark><span>&#11088;</span>Trenutek</button><button id=split><span>&#9986;</span>Razreži</button><button id=del><span>&#128465;</span>Izbriši</button><button id=auto><span>&#10024;</span>Samodejno</button><button data-p=text><span>Aa</span>Besedilo</button><button data-p=audio><span>&#9835;</span>Zvok</button><button data-p=format><span>&#9645;</span>Format</button><button data-p=speed><span>&#9201;</span>Hitrost</button><button data-p=look><span>&#9673;</span>Filtri</button><button id=start><span>&#8676;</span>Začetek</button><button id=end><span>&#8677;</span>Konec</button><button id=left><span>&#8592;</span>Prej</button><button id=right><span>&#8594;</span>Kasneje</button><button id=reset><span>&#8635;</span>Ponastavi</button></nav>
+<div id=over><div id=prog></div><div id=meter><div id=fill></div></div><div id=eta></div><p>Pusti aplikacijo odprto.</p><button id=cancel>Prekliči</button></div>
+<script src=app.js></script>
