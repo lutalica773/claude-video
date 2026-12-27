@@ -21,6 +21,7 @@ $('file').onchange = async () => {
     file = f; input = inp; vt = video; at = audio;
     t0 = await vt.getFirstTimestamp();
     dur = await inp.computeDuration() - t0;
+    zoomT = 1; viewFrom = 0; $('zoomtl').textContent = '1×';
     segs = [[0, dur]]; sel = 0; hist = []; moments = []; marks = [];
     v.src = URL.createObjectURL(f);
     document.body.classList.add('open');
@@ -41,20 +42,28 @@ async function strip() {
   }
 }
 
+// pogled na casovnico: povecava in zacetek vidnega dela
+let zoomT = 1, viewFrom = 0;
+const span = () => dur / zoomT, pos = t => (t - viewFrom) / span() * 100;
+function centre(t) { viewFrom = Math.min(Math.max(0, t - span() / 2), dur - span()); }
 function draw() {
-  const tl = $('tl'), bg = tl.style.backgroundImage; tl.innerHTML = '';
-  const box = (cls, a, b) => { const e = document.createElement('i'); e.className = cls; e.style.left = a / dur * 100 + '%'; e.style.width = (b - a) / dur * 100 + '%'; tl.appendChild(e); };
+  const tl = $('tl'); tl.innerHTML = '';
+  tl.style.backgroundSize = zoomT * 100 + '% 52px';
+  tl.style.backgroundPosition = (zoomT > 1 ? viewFrom / (dur - span()) * 100 : 0) + '% center';
+  const box = (cls, a, b) => { const e = document.createElement('i'); e.className = cls; e.style.left = pos(a) + '%'; e.style.width = (b - a) / span() * 100 + '%'; tl.appendChild(e); };
   let p = 0; for (const [a, b] of [...segs].sort((x, y) => x[0] - y[0])) { if (a > p) box('out', p, a); p = Math.max(p, b); } if (p < dur) box('out', p, dur);
   segs.forEach(([a, b], i) => box('in' + (i === sel ? ' sel' : ''), a, b));
   const h = document.createElement('i'); h.id = 'head'; tl.appendChild(h);
-  $('list').replaceChildren(...segs.map(([a, b], i) => { const e = document.createElement('button'); e.textContent = (i + 1) + '. ' + fmtT(a) + '–' + fmtT(b); if (i === sel) e.className = 'sel'; e.onclick = () => { sel = i; v.currentTime = a; draw(); }; return e; }));
+  $('list').replaceChildren(...segs.map(([a, b], i) => { const e = document.createElement('button'); e.textContent = (i + 1) + '. ' + fmtT(a) + '–' + fmtT(b); if (i === sel) e.className = 'sel'; e.onclick = () => { sel = i; v.currentTime = a; if (zoomT > 1) centre(a); draw(); }; return e; }));
   head();
 }
 function head() {
   const h = $('head'); if (!h) return;
-  h.style.left = v.currentTime / dur * 100 + '%';
+  if (zoomT > 1 && !v.paused && (v.currentTime < viewFrom || v.currentTime > viewFrom + span())) { centre(v.currentTime); return draw(); }
+  h.style.left = pos(v.currentTime) + '%';
   $('time').textContent = fmtT(v.currentTime) + ' | končna dolžina ' + fmtT(segs.reduce((n, [a, b]) => n + b - a, 0) / +$('speed').value);
 }
+$('zoomtl').onclick = () => { zoomT = zoomT >= 8 ? 1 : zoomT * 2; centre(v.currentTime); $('zoomtl').textContent = zoomT + '×'; draw(); };
 function tick() {
   if (!v.paused && playing >= 0 && v.currentTime >= segs[playing][1] - .04) {
     if (playing + 1 < segs.length) v.currentTime = segs[++playing][0]; else { v.pause(); playing = -1; }
@@ -70,9 +79,28 @@ $('play').onclick = v.onclick = () => {
 };
 const icon = d => `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;
 v.onplay = () => $('play').innerHTML = icon('M7 5h3v14H7zM14 5h3v14h-3z'); v.onpause = () => $('play').innerHTML = icon('M7 5v14l12-7z');
-const seek = e => { const r = $('tl').getBoundingClientRect(); v.pause(); v.currentTime = Math.min(dur, Math.max(0, (e.clientX - r.left) / r.width * dur)); const i = segs.findIndex(([a, b]) => v.currentTime >= a && v.currentTime <= b); if (i >= 0 && i !== sel) { sel = i; draw(); } };
-$('tl').onpointerdown = e => { $('tl').setPointerCapture(e.pointerId); seek(e); };
-$('tl').onpointermove = e => { if (e.buttons) seek(e); };
+// vlecenje: rob izbranega odseka ga skrajsa ali podaljsa, drugje premika predvajanje
+let drag = null;
+const timeAt = e => { const r = $('tl').getBoundingClientRect(); return Math.min(dur, Math.max(0, viewFrom + (e.clientX - r.left) / r.width * span())); };
+function seek(e) {
+  v.pause(); v.currentTime = timeAt(e);
+  const i = segs.findIndex(([a, b]) => v.currentTime >= a && v.currentTime <= b);
+  if (i >= 0 && i !== sel) { sel = i; draw(); } else head();
+}
+$('tl').onpointerdown = e => {
+  $('tl').setPointerCapture(e.pointerId);
+  const near = 20 / $('tl').getBoundingClientRect().width * span(), t = timeAt(e), [a, b] = segs[sel];
+  const edge = Math.abs(t - a) <= Math.abs(t - b) ? 0 : 1;
+  if (Math.abs(t - segs[sel][edge]) <= near) { drag = {edge, before: JSON.stringify(segs)}; v.pause(); } else { drag = null; seek(e); }
+};
+$('tl').onpointermove = e => {
+  if (!e.buttons) return;
+  if (!drag) return seek(e);
+  const t = timeAt(e), [a, b] = segs[sel];
+  segs[sel] = drag.edge ? [a, Math.max(t, a + .2)] : [Math.min(t, b - .2), b];
+  v.currentTime = segs[sel][drag.edge]; draw();
+};
+$('tl').onpointerup = $('tl').onpointercancel = () => { if (drag && drag.before !== JSON.stringify(segs)) hist.push(drag.before); drag = null; playing = -1; };
 const change = f => () => { const before = JSON.stringify(segs); f(); if (JSON.stringify(segs) !== before) hist.push(before); playing = -1; v.pause(); draw(); };
 $('split').onclick = change(() => { const t = v.currentTime, i = segs.findIndex(([a, b]) => t > a + .2 && t < b - .2); if (i >= 0) { const [a, b] = segs[i]; segs.splice(i, 1, [a, t], [t, b]); sel = i + 1; } });
 $('del').onclick = change(() => { if (segs.length > 1) { segs.splice(sel, 1); sel = Math.min(sel, segs.length - 1); } });
@@ -270,6 +298,7 @@ async function exportVideo(list, suffix, label) {
       const frames = new VideoSampleSink(vt).samplesAtTimestamps((function*() { for (const t of times) yield t0 + Math.min(t, b - .001); })());
       const sound = reader(a, b, times, rates);
       let last = null;
+      const soundFrom = samples, soundLen = Math.round(count / FPS * RATE);
       for (let k = 0; k < count; k++, frame++) {
         if (cancel) throw new Error('Izvoz prekinjen.');
         const {value} = await frames.next();
@@ -285,12 +314,26 @@ async function exportVideo(list, suffix, label) {
           x.lineWidth = Math.min(W, H) / 120; x.strokeStyle = '#000'; x.fillStyle = '#ff0'; x.lineJoin = 'round';
           wrap(x, title, W * .85).forEach((t, i) => { const y = H * .12 + i * Math.min(W, H) / 11; x.strokeText(t, W / 2, y); x.fillText(t, W / 2, y); });
         }
+        // prehod: zatemnitev ali blisk na zacetku in koncu odseka
+        const how = $('trans').value;
+        if (how !== 'none' && list.length > 1) {
+          const inn = s > 0 ? 1 - k / 6 : 0, outt = s < list.length - 1 ? 1 - (count - 1 - k) / 6 : 0, strength = Math.max(0, inn, outt);
+          if (strength) { x.filter = 'none'; x.globalAlpha = strength; x.fillStyle = how === 'flash' ? '#fff' : '#000'; x.fillRect(0, 0, W, H); x.globalAlpha = 1; }
+        }
         await vs.add(frame / FPS, 1 / FPS);
         // zvok dodajamo sproti, po pol sekunde
         if (as && (k % 15 === 14 || k === count - 1)) {
           const end = Math.round((frame + 1) / FPS * RATE), len = end - samples, data = new Float32Array(len * 2), L = data.subarray(0, len), R = data.subarray(len);
           if (mute) { } else await sound.read(L, R);
-          if (music) for (let c = 0; c < 2; c++) { const m = music.getChannelData(Math.min(c, music.numberOfChannels - 1)), d = c ? R : L, gain = at && !mute ? .25 : 1; for (let i = 0; i < len; i++) d[i] = Math.max(-1, Math.min(1, d[i] + m[(samples + i) % m.length] * gain)); }
+          // glasnost originala, kratek prehod na rezih (brez pokanja) in glasba
+          const own = +$('vol').value / 100, ramp = RATE * .02, loud = +$('mvol').value / 100;
+          for (let c = 0; c < 2; c++) {
+            const d = c ? R : L, m = music && music.getChannelData(Math.min(c, music.numberOfChannels - 1));
+            for (let i = 0; i < len; i++) {
+              const at0 = samples + i - soundFrom, f = Math.max(0, Math.min(1, at0 / ramp, (soundLen - at0) / ramp));
+              d[i] = Math.max(-1, Math.min(1, d[i] * own * f + (m ? m[(samples + i) % m.length] * loud : 0)));
+            }
+          }
           const smp = new AudioSample({data, format: 'f32-planar', numberOfChannels: 2, sampleRate: RATE, timestamp: samples / RATE});
           await as.add(smp); smp.close(); samples = end;
         }
