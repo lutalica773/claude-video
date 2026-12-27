@@ -2,7 +2,7 @@ import {Input, ALL_FORMATS, BlobSource, VideoSampleSink, AudioSampleSink, Output
   EncodedPacketSink, CanvasSource, AudioSampleSource, AudioSample, getFirstEncodableVideoCodec, getFirstEncodableAudioCodec} from 'mediabunny';
 const $ = id => document.getElementById(id), v = $('v'), RATE = 48000, FPS = 30;
 const native = window.Android;
-let file, input, vt, at, t0 = 0, dur = 0, segs = [], sel = 0, hist = [], playing = -1, cancel = false, busy = false;
+let moments = [], file, input, vt, at, t0 = 0, dur = 0, segs = [], sel = 0, hist = [], playing = -1, cancel = false, busy = false;
 const status = t => $('status').textContent = t;
 window.onerror = (m, s, l) => status('Napaka: ' + m + ' (' + l + ')');
 window.onunhandledrejection = e => status('Napaka: ' + (e.reason && e.reason.message || e.reason));
@@ -21,7 +21,7 @@ $('file').onchange = async () => {
     file = f; input = inp; vt = video; at = audio;
     t0 = await vt.getFirstTimestamp();
     dur = await inp.computeDuration() - t0;
-    segs = [[0, dur]]; sel = 0; hist = [];
+    segs = [[0, dur]]; sel = 0; hist = []; moments = []; marks = [];
     v.src = URL.createObjectURL(f);
     document.body.classList.add('open');
     status(at ? '' : 'Video je brez zvoka (ali ga telefon ne zna prebrati).');
@@ -192,7 +192,7 @@ function wrap(x, text, max) {
 }
 
 // bere zvok enega odseka in ga sproti pretvori v stereo 48 kHz z izbrano hitrostjo
-function reader(a, b, speed) {
+function reader(a, b, times, rates) {
   const it = at ? new AudioSampleSink(at).samples(t0 + a, t0 + b) : null;
   let cur = null, done = !it, n = 0;
   async function next() {
@@ -204,7 +204,7 @@ function reader(a, b, speed) {
   return {
     async read(L, R) {
       for (let i = 0; i < L.length; i++, n++) {
-        const t = a + n / RATE * speed;
+        const k = Math.min(times.length - 1, Math.floor(n * FPS / RATE)), t = times[k] + (n / RATE - k / FPS) * rates[k];
         while (!done && (!cur || t >= cur.t + cur.ch[0].length / cur.rate)) await next();
         if (!cur || t < cur.t) continue;
         const p = (t - cur.t) * cur.rate, j = Math.floor(p), f = p - j, last = cur.ch[0].length - 1;
@@ -216,7 +216,21 @@ function reader(a, b, speed) {
   };
 }
 
-async function exportVideo() {
+// za vsako izhodno sliko: cas v izvirniku, hitrost in povecava
+function plan(a, b, speed) {
+  const times = [], rates = [], zooms = [], slow = $('slow').checked, zoom = $('zoom').checked;
+  let t = a;
+  while (t < b - .5 / FPS * speed) {
+    const near = moments.find(m => t >= m - 1 && t <= m + .8);
+    const rate = slow && near !== undefined ? speed * .5 : speed;
+    times.push(t); rates.push(rate);
+    zooms.push(zoom && near !== undefined ? 1 + .18 * Math.max(0, Math.min(1, (t - near + 1) / .3, (near + .8 - t) / .3)) : 1);
+    t += rate / FPS;
+  }
+  return {times, rates, zooms};
+}
+
+async function exportVideo(list, suffix, label) {
   const speed = +$('speed').value, fmt = $('fmt').value, look = LOOKS[$('look').value], title = $('title').value.trim(), mute = $('mute').checked;
   const sw = await vt.getDisplayWidth(), sh = await vt.getDisplayHeight();
   const scale = Math.min(1, 1920 / Math.max(sw, sh));
@@ -246,14 +260,14 @@ async function exportVideo() {
   if (acodec && (at && !mute || music)) { as = new AudioSampleSource({codec: acodec, bitrate: 160000}); out.addAudioTrack(as); }
   await out.start();
 
-  const lengths = segs.map(([a, b]) => Math.round((b - a) / speed * FPS));
+  const plans = list.map(([a, b]) => plan(a, b, speed)), lengths = plans.map(p => p.times.length);
   const all = lengths.reduce((p, q) => p + q, 0);
   let frame = 0, samples = 0;
   try {
-    for (let s = 0; s < segs.length; s++) {
-      const [a, b] = segs[s], count = lengths[s];
-      const frames = new VideoSampleSink(vt).samplesAtTimestamps((function*() { for (let k = 0; k < count; k++) yield t0 + Math.min(a + k / FPS * speed, b - .001); })());
-      const sound = reader(a, b, speed);
+    for (let s = 0; s < list.length; s++) {
+      const [a, b] = list[s], count = lengths[s], {times, rates, zooms} = plans[s];
+      const frames = new VideoSampleSink(vt).samplesAtTimestamps((function*() { for (const t of times) yield t0 + Math.min(t, b - .001); })());
+      const sound = reader(a, b, times, rates);
       let last = null;
       for (let k = 0; k < count; k++, frame++) {
         if (cancel) throw new Error('Izvoz prekinjen.');
@@ -262,7 +276,8 @@ async function exportVideo() {
         x.filter = 'none'; x.fillStyle = '#000'; x.fillRect(0, 0, W, H);
         if (last) {
           if (fmt === 'v_blur') { last.draw(sx, ...fit(small.width, small.height, true)); x.filter = 'blur(12px) brightness(.7)'; x.drawImage(small, -30, -30, W + 60, H + 60); }
-          x.filter = look; last.draw(x, ...fit(W, H, fmt === 'v_crop'));
+          x.filter = look; x.save(); x.translate(W / 2, H / 2); x.scale(zooms[k], zooms[k]); x.translate(-W / 2, -H / 2);
+          last.draw(x, ...fit(W, H, fmt === 'v_crop')); x.restore();
         }
         if (title) {
           x.filter = 'none'; x.font = `bold ${Math.round(Math.min(W, H) / 13)}px sans-serif`; x.textAlign = 'center';
@@ -278,21 +293,27 @@ async function exportVideo() {
           const smp = new AudioSample({data, format: 'f32-planar', numberOfChannels: 2, sampleRate: RATE, timestamp: samples / RATE});
           await as.add(smp); smp.close(); samples = end;
         }
-        if (k % 10 === 0) { $('prog').textContent = 'Izvažam ' + Math.round(100 * frame / all) + ' %'; await new Promise(r => setTimeout(r)); }
+        if (k % 10 === 0) { $('prog').textContent = label + 'Izvažam ' + Math.round(100 * frame / all) + ' %'; await new Promise(r => setTimeout(r)); }
       }
       last?.close(); await frames.return(); await sound.close();
     }
     await out.finalize();
   } catch (e) { await out.cancel().catch(() => {}); native?.abort(); throw e; }
-  const name = 'video_' + new Date().toISOString().replace(/\D/g, '').slice(0, 14) + '.mp4';
+  const name = 'video_' + new Date().toISOString().replace(/\D/g, '').slice(0, 14) + suffix + '.mp4';
   if (native) { const err = native.finish(name); if (err) throw new Error(err); return 'Shranjeno v Galerijo (Movies/ClaudeVideo): ' + name; }
   const buf = new Uint8Array(Math.max(...chunks.map(c => c.p + c.d.length))); chunks.forEach(c => buf.set(c.d, c.p));
-  window.result = new Blob([buf], {type: 'video/mp4'});
+  window.result = new Blob([buf], {type: 'video/mp4'}); (window.results ||= []).push(window.result);
   return 'Izvoženo (' + (buf.length / 1e6).toFixed(1) + ' MB)';
 }
 $('go').onclick = async () => {
   work('Pripravljam izvoz...');
-  try { status(await exportVideo()); } catch (e) { status('Napaka: ' + e.message); }
+  try {
+    if ($('each').checked && segs.length > 1) {
+      const list = [...segs];
+      for (let i = 0; i < list.length; i++) await exportVideo([list[i]], '_' + (i + 1), 'Video ' + (i + 1) + '/' + list.length + ' · ');
+      status('Shranjenih videov: ' + list.length + (native ? ' (Galerija, Movies/ClaudeVideo)' : ''));
+    } else status(await exportVideo(segs, '', ''));
+  } catch (e) { status('Napaka: ' + e.message); }
   idle();
 };
 
@@ -396,7 +417,7 @@ $('find').onclick = async () => {
       if (++i % 10 === 0) { $('prog').textContent = 'Iščem trenutke ' + Math.round(100 * i / n) + ' %'; await new Promise(r => setTimeout(r)); }
     }
     if (!events.length) status('Nič ni bilo najdeno. Izberi "Ohlapno" ali označi nov primer.');
-    else { hist.push(JSON.stringify(segs)); segs = around(events); sel = 0; draw(); status('Najdenih trenutkov: ' + events.length + '. Preglej jih in pritisni Izvozi.'); }
+    else { hist.push(JSON.stringify(segs)); moments = events.map(e => e[0]); segs = around(events); sel = 0; draw(); status('Najdenih trenutkov: ' + events.length + '. Preglej jih in pritisni Izvozi.'); }
   } catch (e) { status(e.message); }
   idle();
 };
@@ -405,6 +426,7 @@ $('find').onclick = async () => {
 let marks = [], marked = null;
 $('mark').onclick = () => {
   if (marked !== JSON.stringify(segs)) marks = [];
+  moments = [...new Set([...moments, v.currentTime])];
   marks.push([v.currentTime, v.currentTime]); marks.sort((a, b) => a[0] - b[0]);
   hist.push(JSON.stringify(segs)); segs = around(marks); sel = 0; marked = JSON.stringify(segs); draw();
   status('Označenih trenutkov: ' + marks.length);
