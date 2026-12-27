@@ -16,7 +16,7 @@ public class Main extends Activity {
     // novo ime repozitorija ima prednost, staro velja do preimenovanja
     private static final String[] SOURCES = {"https://raw.githubusercontent.com/lutalica773/killreel/main/",
         "https://raw.githubusercontent.com/lutalica773/claude-video/main/"};
-    private static final int WEB = 10;   // razlicica vgrajene strani
+    private static final int WEB = 11;   // razlicica vgrajene strani
     private WebView web;
     private ValueCallback<Uri[]> picker;
     private RandomAccessFile out;

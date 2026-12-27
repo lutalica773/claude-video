@@ -34,7 +34,7 @@ nav button{background:none;display:flex;flex-direction:column;align-items:center
 body{font-family:'Roboto Condensed',sans-serif-condensed,Roboto,sans-serif;font-size:15px}
 button,select,input[type=text],#new{border-radius:2px}
 #go,#new{color:#fff;text-transform:uppercase;letter-spacing:.08em;font-weight:700;clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px)}
-#home{padding-top:40px}.logo{width:76px;height:76px;stroke:none;fill:none;flex:none}
+#home{padding-top:40px}.logo{width:92px;height:92px;stroke:none;fill:none;flex:none}
 h1{margin:18px 0 0;font-size:52px;line-height:1;font-weight:800;letter-spacing:.01em}h1 em{font-style:normal;color:var(--ac)}
 .sub{font-size:17px;margin-top:6px;text-transform:uppercase;letter-spacing:.14em}
 .feed{list-style:none;margin:auto 0;padding:0}.feed li{display:grid;grid-template-columns:40px 1fr auto;gap:8px;align-items:center;padding:13px 12px;margin:6px 0;background:var(--s);border-left:3px solid var(--ac)}
@@ -47,10 +47,10 @@ input[type=checkbox]{accent-color:var(--ac)}#box i{background:#ff3b3026}
 nav button{text-transform:uppercase;letter-spacing:.04em}
 </style>
 <header class=ed><button id=close aria-label="Zapri"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button id=go>Zavrti reel</button></header>
-<div id=home><svg class=logo viewBox="0 0 100 100"><circle cx=50 cy=50 r=48 fill="#ff3b30"/><circle cx="50.0" cy="20.0" r=9.6 fill="#0c0c0e"/><circle cx="76.0" cy="35.0" r=9.6 fill="#0c0c0e"/><circle cx="76.0" cy="65.0" r=9.6 fill="#0c0c0e"/><circle cx="50.0" cy="80.0" r=9.6 fill="#0c0c0e"/><circle cx="24.0" cy="65.0" r=9.6 fill="#0c0c0e"/><circle cx="24.0" cy="35.0" r=9.6 fill="#0c0c0e"/><circle cx=50 cy=50 r=13 fill="#0c0c0e"/><path d="M39 50h22M50 39v22" stroke="#f4f1ea" stroke-width=2.4 /><circle cx=50 cy=50 r=3.6 fill="#ff3b30"/></svg><h1>KILL<em>REEL</em></h1><p class=sub>Tvoji killi. Tvoj film.</p>
+<div id=home><svg class=logo viewBox="8 8 84 84"><circle cx="50" cy="50" r="32.2" fill="none" stroke="#ff3b30" stroke-width="4.4"/><rect x="72.4" y="47.4" width="17.6" height="5.2" fill="#f4f1ea"/><rect x="55.2" y="49.4" width="17.2" height="1.3" fill="#f4f1ea"/><circle cx="60.8" cy="50.0" r="1.5" fill="#f4f1ea"/><circle cx="66.4" cy="50.0" r="1.5" fill="#f4f1ea"/><rect x="10.0" y="47.4" width="17.6" height="5.2" fill="#f4f1ea"/><rect x="27.6" y="49.4" width="17.2" height="1.3" fill="#f4f1ea"/><circle cx="39.2" cy="50.0" r="1.5" fill="#f4f1ea"/><circle cx="33.6" cy="50.0" r="1.5" fill="#f4f1ea"/><rect x="47.4" y="72.4" width="5.2" height="17.6" fill="#f4f1ea"/><rect x="49.4" y="55.2" width="1.3" height="17.2" fill="#f4f1ea"/><circle cx="50.0" cy="60.8" r="1.5" fill="#f4f1ea"/><circle cx="50.0" cy="66.4" r="1.5" fill="#f4f1ea"/><rect x="47.4" y="10.0" width="5.2" height="17.6" fill="#f4f1ea"/><rect x="49.4" y="27.6" width="1.3" height="17.2" fill="#f4f1ea"/><circle cx="50.0" cy="39.2" r="1.5" fill="#f4f1ea"/><circle cx="50.0" cy="33.6" r="1.5" fill="#f4f1ea"/><circle cx="50" cy="50" r="3.4" fill="#ff3b30"/></svg><h1>KILL<em>REEL</em></h1><p class=sub>Tvoji killi. Tvoj film.</p>
 <ol class=feed><li><i>01</i><b>Uvozi posnetek</b><span>iz galerije</span></li><li><i>02</i><b>Ulovi kille</b><span>obkroži enkrat</span></li><li><i>03</i><b>Zavrti reel</b><span>9:16 ali 16:9</span></li></ol>
 <label id=new>Uvozi posnetek<input type=file id=file accept="video/*"></label>
-<div class=foot><span>različica 10</span><button id=upd>Preveri posodobitve</button></div></div>
+<div class=foot><span>različica 11</span><button id=upd>Preveri posodobitve</button></div></div>
 <p id=status></p>
 <div id=stage class=ed><video id=v playsinline preload=auto></video></div>
 <div id=bar class=ed><span id=time></span><span><button id=play aria-label="Predvajaj"><svg viewBox="0 0 24 24"><path d="M7 5v14l12-7z"/></svg></button><button id=undo aria-label="Razveljavi"><svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5"/><path d="M4 12h10a6 6 0 0 1 6 6"/></svg></button></span></div>
