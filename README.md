@@ -2,6 +2,8 @@
 
 # KillReel
 
+**Your kills. Your film.**
+
 Turn long gameplay recordings into short clips, right on your Android phone. Videos are processed on the device and are not uploaded.
 
 <img src="screenshot.png" width="280">

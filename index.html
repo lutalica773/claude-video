@@ -29,12 +29,28 @@ nav button{background:none;display:flex;flex-direction:column;align-items:center
 #box{display:none;position:fixed;z-index:8;touch-action:none;outline:1px dashed var(--ac)}#box i{position:absolute;border:2px solid var(--ac);background:#f2b33d26}
 #over{display:none;position:fixed;inset:0;background:#111110f2;z-index:9;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center}
 #meter{width:100%;max-width:280px;height:4px;background:var(--s2)}#fill{height:100%;width:0;background:var(--ac)}#eta{color:var(--mu);font-size:13px;min-height:18px}#over p{margin:0;color:var(--mu);font-size:12px}
+
+:root{--bg:#0c0c0e;--s:#16161a;--s2:#222228;--line:#2e2e36;--tx:#f4f1ea;--mu:#8f8d96;--ac:#ff3b30}
+body{font-family:'Roboto Condensed',sans-serif-condensed,Roboto,sans-serif;font-size:15px}
+button,select,input[type=text],#new{border-radius:2px}
+#go,#new{color:#fff;text-transform:uppercase;letter-spacing:.08em;font-weight:700;clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px)}
+#home{padding-top:40px}.logo{width:76px;height:76px;stroke:none;fill:none;flex:none}
+h1{margin:18px 0 0;font-size:52px;line-height:1;font-weight:800;letter-spacing:.01em}h1 em{font-style:normal;color:var(--ac)}
+.sub{font-size:17px;margin-top:6px;text-transform:uppercase;letter-spacing:.14em}
+.feed{list-style:none;margin:auto 0;padding:0}.feed li{display:grid;grid-template-columns:40px 1fr auto;gap:8px;align-items:center;padding:13px 12px;margin:6px 0;background:var(--s);border-left:3px solid var(--ac)}
+.feed i{font-style:normal;color:var(--ac);font-weight:700}.feed b{text-transform:uppercase;letter-spacing:.05em}.feed span{color:var(--mu);font-size:13px}
+#tl{height:68px;border-radius:0;background-color:#000;background-size:100% 52px;background-repeat:no-repeat;background-position:center}
+#tl::before,#tl::after{content:"";position:absolute;left:0;right:0;height:5px;z-index:2;pointer-events:none;background:repeating-linear-gradient(90deg,transparent 0 5px,#f4f1ea66 5px 11px,transparent 11px 16px)}
+#tl::before{top:1.5px}#tl::after{bottom:1.5px}
+#tl i{top:8px;bottom:8px}.in.sel{border-radius:0}#head{background:var(--ac);top:0!important;bottom:0!important;z-index:3}
+input[type=checkbox]{accent-color:var(--ac)}#box i{background:#ff3b3026}
+nav button{text-transform:uppercase;letter-spacing:.04em}
 </style>
-<header class=ed><button id=close aria-label="Zapri"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button id=go>Izvozi</button></header>
-<div id=home><h1>KillReel</h1><p class=sub>Montaža posnetkov iz iger, kar na telefonu.</p>
-<ul class=tips><li><svg viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M8 8H4v8h4M16 8h4v8h-4"/></svg><div><b>Reži</b><span>Razreži posnetek in vrzi ven, kar ne rabiš.</span></div></li><li><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/></svg><div><b>Poišči kille</b><span>Enkrat obkroži napis, ostale najde sam.</span></div></li><li><svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="1.5"/><path d="M3 8v8M21 8v8"/></svg><div><b>Objavi</b><span>Pokončno za TikTok in Shorts ali ležeče za YouTube.</span></div></li></ul>
-<label id=new>Izberi video<input type=file id=file accept="video/*"></label>
-<div class=foot><span>različica 9</span><button id=upd>Preveri posodobitve</button></div></div>
+<header class=ed><button id=close aria-label="Zapri"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button id=go>Zavrti reel</button></header>
+<div id=home><svg class=logo viewBox="0 0 100 100"><circle cx=50 cy=50 r=48 fill="#ff3b30"/><circle cx="50.0" cy="20.0" r=9.6 fill="#0c0c0e"/><circle cx="76.0" cy="35.0" r=9.6 fill="#0c0c0e"/><circle cx="76.0" cy="65.0" r=9.6 fill="#0c0c0e"/><circle cx="50.0" cy="80.0" r=9.6 fill="#0c0c0e"/><circle cx="24.0" cy="65.0" r=9.6 fill="#0c0c0e"/><circle cx="24.0" cy="35.0" r=9.6 fill="#0c0c0e"/><circle cx=50 cy=50 r=13 fill="#0c0c0e"/><path d="M39 50h22M50 39v22" stroke="#f4f1ea" stroke-width=2.4 /><circle cx=50 cy=50 r=3.6 fill="#ff3b30"/></svg><h1>KILL<em>REEL</em></h1><p class=sub>Tvoji killi. Tvoj film.</p>
+<ol class=feed><li><i>01</i><b>Uvozi posnetek</b><span>iz galerije</span></li><li><i>02</i><b>Ulovi kille</b><span>obkroži enkrat</span></li><li><i>03</i><b>Zavrti reel</b><span>9:16 ali 16:9</span></li></ol>
+<label id=new>Uvozi posnetek<input type=file id=file accept="video/*"></label>
+<div class=foot><span>različica 10</span><button id=upd>Preveri posodobitve</button></div></div>
 <p id=status></p>
 <div id=stage class=ed><video id=v playsinline preload=auto></video></div>
 <div id=bar class=ed><span id=time></span><span><button id=play aria-label="Predvajaj"><svg viewBox="0 0 24 24"><path d="M7 5v14l12-7z"/></svg></button><button id=undo aria-label="Razveljavi"><svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5"/><path d="M4 12h10a6 6 0 0 1 6 6"/></svg></button></span></div>

@@ -1,4 +1,4 @@
-package si.claude.video;
+package si.killreel.app;
 
 import android.app.Activity;
 import android.content.ContentValues;
@@ -13,8 +13,10 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 
 public class Main extends Activity {
-    private static final String SOURCE = "https://raw.githubusercontent.com/lutalica773/claude-video/main/";
-    private static final int WEB = 9;   // razlicica vgrajene strani
+    // novo ime repozitorija ima prednost, staro velja do preimenovanja
+    private static final String[] SOURCES = {"https://raw.githubusercontent.com/lutalica773/killreel/main/",
+        "https://raw.githubusercontent.com/lutalica773/claude-video/main/"};
+    private static final int WEB = 10;   // razlicica vgrajene strani
     private WebView web;
     private ValueCallback<Uri[]> picker;
     private RandomAccessFile out;
@@ -131,10 +133,16 @@ public class Main extends Activity {
                         clear(next);
                         next.mkdirs();
                         String fresh = "?t=" + System.currentTimeMillis();
-                        download(SOURCE + "version.txt" + fresh, new File(next, "version.txt"));
+                        String SOURCE = SOURCES[0];
+                        try {
+                            download(SOURCE + "version.txt" + fresh, new File(next, "version.txt"));
+                        } catch (IOException missing) {
+                            SOURCE = SOURCES[1];
+                            download(SOURCE + "version.txt" + fresh, new File(next, "version.txt"));
+                        }
                         if (version(next) <= Math.max(WEB, version(dir()))) {
                             clear(next);
-                            say("Imas najnovejso razlicico.");
+                            say("Imaš najnovejšo različico.");
                             return;
                         }
                         download(SOURCE + "index.html" + fresh, new File(next, "index.html"));
@@ -145,7 +153,7 @@ public class Main extends Activity {
                         say("");
                     } catch (Exception e) {
                         clear(next);
-                        say("Posodobitev ni uspela. Preveri internetno povezavo.");
+                        say("Posodobitev ni uspela. Preveri internet.");
                     }
                 }
             }.start();

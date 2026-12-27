@@ -300,7 +300,7 @@ async function exportVideo(list, suffix, label) {
     }
     await out.finalize();
   } catch (e) { await out.cancel().catch(() => {}); native?.abort(); throw e; }
-  const name = 'video_' + new Date().toISOString().replace(/\D/g, '').slice(0, 14) + suffix + '.mp4';
+  const name = 'KillReel_' + new Date().toISOString().replace(/\D/g, '').slice(0, 14) + suffix + '.mp4';
   if (native) { const err = native.finish(name); if (err) throw new Error(err); return 'Shranjeno v Galerijo (Movies/KillReel): ' + name; }
   const buf = new Uint8Array(Math.max(...chunks.map(c => c.p + c.d.length))); chunks.forEach(c => buf.set(c.d, c.p));
   window.result = new Blob([buf], {type: 'video/mp4'}); (window.results ||= []).push(window.result);
@@ -319,8 +319,7 @@ $('go').onclick = async () => {
 };
 
 // posodobitve z racunalnika
-const NICE = {'Imas najnovejso razlicico.': 'Imaš najnovejšo različico.', 'Posodobitev ni uspela. Preveri internetno povezavo.': 'Posodobitev ni uspela. Preveri internet.'};
-window.updated = msg => { if (msg) status(NICE[msg] || msg); else location.reload(); };
+window.updated = msg => { if (msg) status(msg); else location.reload(); };
 if (native?.ready) native.ready();
 // shramba lahko manjka, zato nikoli ne sme povzrociti napake
 const store = {get: k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, set: (k, val) => { try { localStorage.setItem(k, val); } catch (e) {} }};
