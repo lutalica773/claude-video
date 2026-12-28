@@ -701,7 +701,8 @@ $('montage').onclick = async () => {
 
 // ---------------- shranjevanje dela ----------------
 const key = () => 'proj:' + sources.map(s => s.name + '/' + s.file.size).join('|');
-function save() { if (!held && sources.length && P.clips.length) { const k = key(); store.set(k, JSON.stringify(P)); const all = [k, ...JSON.parse(store.get('projects') || '[]').filter(x => x !== k)]; all.slice(8).forEach(x => store.set(x, '')); store.set('projects', JSON.stringify(all.slice(0, 8))); } }
+function save() { if (!held && sources.length && P.clips.length) { const k = key(); store.set(k, JSON.stringify(P)); const all = [k, ...JSON.parse(store.get('projects') || '[]').filter(x => x !== k)]; all.slice(8).forEach(x => store.set(x, '')); store.set('projects', JSON.stringify(all.slice(0, 8))); store.set('last', sources[0].name + ' · ' + P.clips.length + (P.clips.length === 1 ? ' clip' : ' clips')); showLast(); } }
+function showLast() { const t = store.get('last'); $('last').hidden = !t; $('last').textContent = 'Last edit: ' + t + '. Import it again to continue.'; }
 function recover() {
   try {
     const old = JSON.parse(store.get(key()) || 'null');
@@ -857,6 +858,8 @@ window.updated = msg => { if (msg) status(msg); else location.reload(); };
 $('upd').onclick = () => { if (!native?.update) return status('Updates work only in the app.'); status('Checking for updates...'); native.update(); };
 // okence "kaj je novega": enkrat po vsaki posodobitvi, spet s pritiskom na stevilko razlicice
 const NEWS = [
+  {version: 22, date: '28 Dec', title: 'Start screen', items: [
+    ['better', 'New start screen', 'One big viewfinder to tap, and your last edit is remembered.']]},
   {version: 21, date: '28 Dec', title: 'Name', items: [
     ['fixed', 'Window name', 'It is called "What\'s new" again.']]},
   {version: 20, date: '28 Dec', title: 'New look', items: [
@@ -897,5 +900,5 @@ $('newsok').onclick = () => { $('news').style.display = 'none'; store.set('seen'
 $('ver').onclick = showNews;
 $('news').onclick = e => { if (e.target === $('news')) $('newsok').onclick(); };
 if (+store.get('seen') !== NEWS[0].version) showNews();
-setPlayIcon(); syncControls(); loop();
+setPlayIcon(); syncControls(); showLast(); loop();
 if (native?.ready) native.ready();

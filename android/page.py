@@ -42,6 +42,22 @@ style+='''
 #news h4{margin:18px 0 0;font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:#a6a6ad}
 #newsmore{background:none;width:100%;padding:14px;font-size:12px;color:#a6a6ad;text-decoration:underline}
 #newsok{margin:8px 20px 20px;background:var(--ac);color:#fff;padding:15px;border-radius:8px;font-weight:700;text-transform:uppercase;letter-spacing:.1em}
+#home{padding:20px 20px 14px;background:radial-gradient(120% 60% at 100% 0,#3a1210 0,transparent 60%),var(--bg)}
+.brand{display:flex;align-items:center;gap:10px;justify-content:flex-start;padding:0;margin:0}.brand .logo{width:30px;height:30px}.brand h1{margin:0;font-size:22px;letter-spacing:.06em}
+.hook{margin:auto 0 18px;padding-top:18px;font-size:clamp(38px,12vw,54px);line-height:.95;text-transform:uppercase;font-weight:800;font-style:italic}.hook em{color:var(--ac)}
+#home #new{position:relative;display:flex;flex:none;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:232px;clip-path:none;border-radius:4px;color:var(--tx);letter-spacing:0;text-transform:none;
+background:linear-gradient(#ffffff08 1px,transparent 1px) 0 0/100% 4px,#141418;
+}
+#home #new::before{content:"";position:absolute;inset:8px;pointer-events:none;--c:var(--ac);background:
+linear-gradient(var(--c),var(--c)) 0 0/26px 3px,linear-gradient(var(--c),var(--c)) 0 0/3px 26px,linear-gradient(var(--c),var(--c)) 100% 0/26px 3px,linear-gradient(var(--c),var(--c)) 100% 0/3px 26px,
+linear-gradient(var(--c),var(--c)) 0 100%/26px 3px,linear-gradient(var(--c),var(--c)) 0 100%/3px 26px,linear-gradient(var(--c),var(--c)) 100% 100%/26px 3px,linear-gradient(var(--c),var(--c)) 100% 100%/3px 26px;background-repeat:no-repeat}
+.hud{position:absolute;top:18px;left:22px;right:22px;display:flex;justify-content:space-between;font:700 11px/1 monospace;color:var(--mu)}.hud span:first-child{color:var(--ac);animation:blink 1.6s steps(2,start) infinite}
+@keyframes blink{to{visibility:hidden}}
+.aim{width:78px;height:78px;margin:12px 0 8px;transition:transform .15s}#new:active .aim{transform:scale(.82) rotate(45deg)}
+#new strong{font-size:22px;text-transform:uppercase;letter-spacing:.1em}#new small{color:var(--mu);font-size:13px}
+#last{margin:10px 0 0;font-size:13px;color:var(--mu);border-left:3px solid var(--ac);padding-left:10px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.killfeed{list-style:none;margin:auto 0 0;padding:18px 0 0}.killfeed li{display:flex;gap:9px;align-items:center;width:fit-content;margin:6px 0 0 auto;padding:6px 11px;background:#000a;border-right:2px solid var(--ac);font-size:13px}
+.killfeed b{text-transform:uppercase;color:#ffc93c}.killfeed i{font-style:normal;color:var(--ac)}
 #export-row{display:flex;gap:16px}
 '''
 I={k:v for k,v in re.findall(r'<button (?:id|data-p)=(\w+)><svg viewBox="0 0 24 24">(.*?)</svg>',old)}
@@ -75,8 +91,16 @@ navs=('<nav class=ed id=nav-main>'+f'<label class=navfile>{svg("add")}Add<input 
  '<nav class=ed id=nav-clip hidden>'+tool('back','back','Back')+'<hr>'+tool('split2','split','Split')+tool('del','del','Delete')+tool('dup','dup','Copy')+tab('speed','speed','Speed')+tab('volume','volume','Volume')+tool('left','left','Earlier')+tool('right','right','Later')+'</nav>\n'
  '<nav class=ed id=nav-text hidden>'+tool('back2','back','Back')+'<hr>'+tool('tedit','text','Edit')+tool('tdup','dup','Copy')+tool('tdel','del','Delete')+'</nav>\n')
 style+='#bar #zin,#bar #zout{font-size:24px;line-height:1;padding:4px 10px}\nnav .navfile{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:66px;font-size:11px;padding:8px 4px;text-transform:uppercase;letter-spacing:.04em}'
-home=re.sub(r'version \d+','version 21',home)
-home=home.replace('<span>version 21</span>','<span id=ver>version 21</span>')
+home=re.sub(r'version \d+','version 22',home)
+home=home.replace('<span>version 22</span>','<span id=ver>version 22</span>')
+logo=re.search(r'<svg class=logo.*?</svg>',old).group(0)
+home=('<div id=home><header class=brand>'+logo+'<h1>KILL<em>REEL</em></h1></header>'
+ '<h2 class=hook>Drop your<br>best <em>kills.</em></h2>'
+ '<label id=new><span class=hud><span>● REC</span><span>00:00</span></span>'+logo.replace('class=logo','class=aim')+
+ '<strong>Import video</strong><small>Tap to pick from your gallery</small><input type=file id=file accept="video/*" multiple></label>'
+ '<p id=last hidden></p>'
+ '<ul class=killfeed><li><b>You</b><i>⌖</i><span>circle a kill banner once</span></li><li><b>KillReel</b><i>⌖</i><span>finds every other one</span></li><li><b>Montage</b><i>⌖</i><span>cut to your music</span></li></ul>'
+ '<div class=foot><span id=ver>version 22</span><button id=upd>Check for updates</button></div></div>')
 page=('<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,user-scalable=no"><title>KillReel</title>\n<style>'+style+'</style>\n'
 '<header class=ed><button id=close aria-label="Close">'+svg('back')+'</button><button id=smooth>▶ Smooth preview</button><button id=go>Export</button></header>\n'+home+
 '<p id=status></p>\n<div id=stage class=ed><canvas id=view></canvas></div><div id=pool></div>\n'
