@@ -56,8 +56,8 @@ style+='''
 #home .foot{margin-top:auto;padding-top:8px;flex:none}#splash .foot{margin-top:22px}
 .brand{justify-content:flex-start;padding:0;background:none;border:0;display:flex;flex:none;align-items:center;gap:8px;font-weight:800;font-size:19px}.mini{width:26px;height:26px}
 #home #new{display:flex;flex:none;align-items:center;justify-content:center;gap:12px;height:96px;margin-top:22px;border-radius:14px;clip-path:none;background:var(--ac);text-transform:none;letter-spacing:0;font-size:17px;transition:transform .12s}
-#new i{font-style:normal;font-weight:300;font-size:32px;line-height:1;transition:transform .25s cubic-bezier(.2,.8,.2,1)}
-#home #new:active{transform:scale(.96)}#new:active i{transform:rotate(90deg) scale(1.5)}
+#new .plus{flex:none;width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;transform-origin:50% 50%;transition:transform .25s cubic-bezier(.2,.8,.2,1)}
+#home #new:active{transform:scale(.96)}#new:active .plus{transform:rotate(90deg) scale(1.3)}
 .card{position:relative;flex:none;margin-top:14px;background:#1a1a1e;border-radius:14px;overflow:hidden}
 .card .pic{height:128px;background:#22262b center/cover}
 .card .info{display:flex;align-items:center;justify-content:space-between;padding:12px 14px}
@@ -100,15 +100,15 @@ navs=('<nav class=ed id=nav-main>'+f'<label class=navfile>{svg("add")}Add<input 
  '<nav class=ed id=nav-clip hidden>'+tool('back','back','Back')+'<hr>'+tool('split2','split','Split')+tool('del','del','Delete')+tool('dup','dup','Copy')+tab('speed','speed','Speed')+tab('volume','volume','Volume')+tool('left','left','Earlier')+tool('right','right','Later')+'</nav>\n'
  '<nav class=ed id=nav-text hidden>'+tool('back2','back','Back')+'<hr>'+tool('tedit','text','Edit')+tool('tdup','dup','Copy')+tool('tdel','del','Delete')+'</nav>\n')
 style+='#bar #zin,#bar #zout{font-size:24px;line-height:1;padding:4px 10px}\nnav .navfile{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:66px;font-size:11px;padding:8px 4px;text-transform:uppercase;letter-spacing:.04em}'
-home=re.sub(r'version \d+','version 23',home)
-home=home.replace('<span>version 23</span>','<span id=ver>version 23</span>')
+home=re.sub(r'version \d+','version 24',home)
+home=home.replace('<span>version 24</span>','<span id=ver>version 24</span>')
 big='<svg class=bigscope viewBox="0 0 100 100"><g fill="none" stroke="#ff3b30" stroke-width="1.2"><circle cx="50" cy="50" r="34"/><path d="M50 4v30M50 66v30M4 50h30M66 50h30"/></g><circle cx="50" cy="50" r="3" fill="#ff3b30"/></svg>'
 mini=big.replace('class=bigscope','class=mini').replace('stroke-width="1.2"','stroke-width="7"')
-foot='<div class=foot><span class=ver>version 23</span><button class=upd>Check for updates</button></div>'
+foot='<div class=foot><span class=ver>version 24</span><button class=upd>Check for updates</button></div>'
 home=('<div id=home><section id=splash>'+big+'<div class=mark><h1>KILL<br><em>REEL</em></h1><p>Frag movies, made on your phone.</p></div>'
  '<button id=startbtn><span>Start editing</span><b>→</b></button>'+foot+'</section>'
  '<section id=hub hidden><header class=brand>'+mini+'<span>KillReel</span></header>'
- '<label id=new><i>+</i><span>New project</span><input type=file id=file accept="video/*" multiple></label>'
+ '<label id=new><svg class=plus viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/></svg><span>New project</span><input type=file id=file accept="video/*" multiple></label>'
  '<div id=cont></div><h3 id=recenth>Recent</h3><div id=recent></div>'+foot+'</section></div>')
 page=('<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,user-scalable=no"><title>KillReel</title>\n<style>'+style+'</style>\n'
 '<header class=ed><button id=close aria-label="Close">'+svg('back')+'</button><button id=smooth>▶ Smooth preview</button><button id=go>Export</button></header>\n'+home+

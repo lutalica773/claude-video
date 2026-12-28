@@ -913,6 +913,8 @@ window.updated = msg => { if (msg) status(msg); else location.reload(); };
 for (const b of document.querySelectorAll('.upd')) b.onclick = () => { if (!native?.update) return status('Updates work only in the app.'); status('Checking for updates...'); native.update(); };
 // okence "kaj je novega": enkrat po vsaki posodobitvi, spet s pritiskom na stevilko razlicice
 const NEWS = [
+  {version: 24, date: '28 Dec', title: 'Small fix', items: [
+    ['fixed', 'Plus button', 'It stays a clean plus while it spins.']]},
   {version: 23, date: '28 Dec', title: 'New home', items: [
     ['new', 'Start screen', 'Tap Start editing and the scope locks on.'],
     ['new', 'Continue editing', 'Your last project sits right on top, older ones under Recent.'],
