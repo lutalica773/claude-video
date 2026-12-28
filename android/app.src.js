@@ -857,7 +857,9 @@ window.updated = msg => { if (msg) status(msg); else location.reload(); };
 $('upd').onclick = () => { if (!native?.update) return status('Updates work only in the app.'); status('Checking for updates...'); native.update(); };
 // okence "kaj je novega": enkrat po vsaki posodobitvi, spet s pritiskom na stevilko razlicice
 const NEWS = [
-  {version: 20, date: '28 Dec', title: 'A cleaner update note', items: [
+  {version: 21, date: '28 Dec', title: 'Name', items: [
+    ['fixed', 'Window name', 'It is called "What\'s new" again.']]},
+  {version: 20, date: '28 Dec', title: 'New look', items: [
     ['better', 'This window got a makeover', 'Easier to skim, with a tag on every change.'],
     ['new', 'Older updates', 'Missed one? Open the list at the bottom.']]},
   {version: 19, date: '28 Dec', title: 'Know what changed', items: [
@@ -884,7 +886,7 @@ function release(r) {
 function showNews() {
   const [latest, ...older] = NEWS;
   $('newsver').textContent = 'Version ' + latest.version + ' · ' + latest.date;
-  $('newstitle').textContent = latest.title;
+  $('newstitle').textContent = "What's new";
   $('newsbody').replaceChildren(release(latest));
   $('newsold').replaceChildren(...older.flatMap(r => [make('h4', '', 'Version ' + r.version + ' · ' + r.title), release(r)]));
   $('newsold').hidden = true; $('newsmore').textContent = 'Earlier updates';
