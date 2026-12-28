@@ -29,7 +29,19 @@ style+='''
 #box{display:none;position:fixed;inset:0;z-index:8;background:#000;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:8px}
 #box canvas{max-width:100%;max-height:75vh;touch-action:none}#boxmark{position:fixed;display:none;border:2px solid var(--ac);background:#ff3b3026;pointer-events:none}
 #smooth{margin-left:auto;margin-right:8px;text-transform:uppercase;font-size:12px}#smoothbox{display:none;position:fixed;inset:0;z-index:7;background:#000;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:8px}#player{max-width:100%;max-height:82vh}
-#news{display:none;position:fixed;inset:0;z-index:9;background:#000c;align-items:center;justify-content:center;padding:22px}#news .card{width:100%;max-width:360px;max-height:85vh;overflow:auto;background:#17171a;border-top:3px solid var(--ac);padding:20px}#news small{color:var(--ac);text-transform:uppercase;letter-spacing:.14em;font-size:11px}#news h2{margin:4px 0 14px;font-size:24px;text-transform:uppercase}#news ul{margin:0 0 20px;padding-left:18px;line-height:1.45}#news li{margin-bottom:10px}#newsok{width:100%;background:var(--ac);color:#fff;padding:13px;text-transform:uppercase;letter-spacing:.08em}
+#news{display:none;position:fixed;inset:0;z-index:9;background:#000b;align-items:flex-end;justify-content:center}
+#news .sheet{width:100%;max-width:480px;max-height:86vh;display:flex;flex-direction:column;background:#151518;border-radius:18px 18px 0 0;overflow:hidden;animation:rise .28s cubic-bezier(.2,.8,.2,1)}
+@keyframes rise{from{transform:translateY(100%)}to{transform:none}}
+#news .shead{padding:22px 20px 16px;background:repeating-linear-gradient(135deg,#ff3b30 0 14px,#f2352b 14px 28px);color:#fff}
+#news small{text-transform:uppercase;letter-spacing:.14em;font-size:11px;opacity:.85}#news h2{margin:6px 0 0;font-size:26px;line-height:1.1;text-transform:uppercase}
+#news .scroll{overflow:auto;padding:6px 20px 4px}#news ul{list-style:none;margin:0;padding:0}
+#news li{display:flex;gap:12px;align-items:flex-start;padding:14px 0;border-bottom:1px solid #ffffff14}
+#news li i{flex:none;width:54px;margin-top:2px;text-align:center;font:700 10px/1 sans-serif;font-style:normal;text-transform:uppercase;letter-spacing:.08em;padding:5px 0;border:1px solid;border-radius:3px}
+#news i.new{color:#46e06a}#news i.fixed{color:#ffc93c}#news i.better{color:#35d0ff}
+#news b{font-size:15px}#news p{margin:3px 0 0;font-size:13px;line-height:1.45;color:#a6a6ad}
+#news h4{margin:18px 0 0;font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:#a6a6ad}
+#newsmore{background:none;width:100%;padding:14px;font-size:12px;color:#a6a6ad;text-decoration:underline}
+#newsok{margin:8px 20px 20px;background:var(--ac);color:#fff;padding:15px;border-radius:8px;font-weight:700;text-transform:uppercase;letter-spacing:.1em}
 #export-row{display:flex;gap:16px}
 '''
 I={k:v for k,v in re.findall(r'<button (?:id|data-p)=(\w+)><svg viewBox="0 0 24 24">(.*?)</svg>',old)}
@@ -63,13 +75,13 @@ navs=('<nav class=ed id=nav-main>'+f'<label class=navfile>{svg("add")}Add<input 
  '<nav class=ed id=nav-clip hidden>'+tool('back','back','Back')+'<hr>'+tool('split2','split','Split')+tool('del','del','Delete')+tool('dup','dup','Copy')+tab('speed','speed','Speed')+tab('volume','volume','Volume')+tool('left','left','Earlier')+tool('right','right','Later')+'</nav>\n'
  '<nav class=ed id=nav-text hidden>'+tool('back2','back','Back')+'<hr>'+tool('tedit','text','Edit')+tool('tdup','dup','Copy')+tool('tdel','del','Delete')+'</nav>\n')
 style+='#bar #zin,#bar #zout{font-size:24px;line-height:1;padding:4px 10px}\nnav .navfile{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:66px;font-size:11px;padding:8px 4px;text-transform:uppercase;letter-spacing:.04em}'
-home=re.sub(r'version \d+','version 19',home)
-home=home.replace('<span>version 19</span>','<span id=ver>version 19</span>')
+home=re.sub(r'version \d+','version 20',home)
+home=home.replace('<span>version 20</span>','<span id=ver>version 20</span>')
 page=('<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,user-scalable=no"><title>KillReel</title>\n<style>'+style+'</style>\n'
 '<header class=ed><button id=close aria-label="Close">'+svg('back')+'</button><button id=smooth>▶ Smooth preview</button><button id=go>Export</button></header>\n'+home+
 '<p id=status></p>\n<div id=stage class=ed><canvas id=view></canvas></div><div id=pool></div>\n'
 '<div id=bar class=ed><span id=time></span><button id=play aria-label="Play"></button><span><button id=zout aria-label="Zoom out">−</button><button id=zin aria-label="Zoom in">+</button><button id=undo aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5"/><path d="M4 12h10a6 6 0 0 1 6 6"/></svg></button><button id=redo aria-label="Redo"><svg viewBox="0 0 24 24"><path d="m15 7 5 5-5 5"/><path d="M20 12H10a6 6 0 0 0-6 6"/></svg></button></span></div>\n'
 '<div id=tlwrap class=ed><div id=tl><div id=track></div></div><div id=cursor></div></div>\n'+panels+navs+
-'<div id=smoothbox><video id=player controls playsinline></video><button id=smoothclose>Back to editing</button></div><div id=news><div class=card><small id=newsver></small><h2>What’s new</h2><ul id=newslist></ul><button id=newsok>Got it</button></div></div><div id=box><p class=hint>Circle part of the picture with your finger.</p><canvas id=shot></canvas><button id=boxclose>Cancel</button></div><div id=boxmark></div>\n'
+'<div id=smoothbox><video id=player controls playsinline></video><button id=smoothclose>Back to editing</button></div><div id=news><div class=sheet><div class=shead><small id=newsver></small><h2 id=newstitle></h2></div><div class=scroll><div id=newsbody></div><div id=newsold hidden></div><button id=newsmore></button></div><button id=newsok>Let’s go</button></div></div><div id=box><p class=hint>Circle part of the picture with your finger.</p><canvas id=shot></canvas><button id=boxclose>Cancel</button></div><div id=boxmark></div>\n'
 '<div id=over><div id=prog></div><div id=meter><div id=fill></div></div><div id=eta></div><p>Keep the app open.</p><button id=cancel>Cancel</button></div>\n<script src=app.js></script>\n')
 open('assets/index.html','w').write(page)

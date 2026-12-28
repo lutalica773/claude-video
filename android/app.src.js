@@ -477,6 +477,7 @@ $('file').onchange = async () => { const f = [...$('file').files]; $('file').val
 $('more').onchange = async () => { const f = [...$('more').files]; $('more').value = ''; stop(); await addFiles(f); };
 $('close').onclick = () => {
   if (busy) return;
+  if ($('news').style.display === 'flex') return $('newsok').onclick();
   if ($('smoothbox').style.display === 'flex') return closeSmooth();
   stop(); for (const s of sources) for (const v of [s.el, s.alt]) { v.removeAttribute('src'); v.load(); }
   sources.length = 0; $('pool').innerHTML = ''; proxy = null; player.removeAttribute('src'); P = blank(); undoStack = []; redoStack = []; sel = null; T = 0; current = null; music = null;
@@ -855,18 +856,44 @@ new MutationObserver(() => {
 window.updated = msg => { if (msg) status(msg); else location.reload(); };
 $('upd').onclick = () => { if (!native?.update) return status('Updates work only in the app.'); status('Checking for updates...'); native.update(); };
 // okence "kaj je novega": enkrat po vsaki posodobitvi, spet s pritiskom na stevilko razlicice
-const NEWS = {version: 19, items: [
-  'Cuts kept stuttering? Tap "Smooth preview" at the top and watch your montage like a normal video.',
-  'No more black flash when jumping between clips.',
-  'This little window, so you know what changed.'
-]};
+const NEWS = [
+  {version: 20, date: '28 Dec', title: 'A cleaner update note', items: [
+    ['better', 'This window got a makeover', 'Easier to skim, with a tag on every change.'],
+    ['new', 'Older updates', 'Missed one? Open the list at the bottom.']]},
+  {version: 19, date: '28 Dec', title: 'Know what changed', items: [
+    ['new', "What's new window", 'Shows up once after each update.']]},
+  {version: 18, date: '28 Dec', title: 'Smoother watching', items: [
+    ['new', 'Smooth preview', 'Button at the top. Watch your montage as one video, no stutter at cuts.'],
+    ['fixed', 'Black flash', 'Gone when jumping between clips.']]},
+  {version: 17, date: '28 Dec', title: 'Cuts', items: [
+    ['fixed', 'Stutter between clips', 'The next clip now gets ready before the cut.']]},
+  {version: 16, date: '28 Dec', title: 'English', items: [
+    ['better', 'New language', 'The whole app is now in English.']]}
+];
+const make = (tag, cls, text) => Object.assign(document.createElement(tag), {className: cls || '', textContent: text || ''});
+function release(r) {
+  const list = make('ul');
+  list.append(...r.items.map(([kind, head, body]) => {
+    const li = make('li'), words = make('div');
+    words.append(make('b', '', head), make('p', '', body));
+    li.append(make('i', kind, kind), words);
+    return li;
+  }));
+  return list;
+}
 function showNews() {
-  $('newsver').textContent = 'Version ' + NEWS.version;
-  $('newslist').replaceChildren(...NEWS.items.map(t => Object.assign(document.createElement('li'), {textContent: t})));
+  const [latest, ...older] = NEWS;
+  $('newsver').textContent = 'Version ' + latest.version + ' · ' + latest.date;
+  $('newstitle').textContent = latest.title;
+  $('newsbody').replaceChildren(release(latest));
+  $('newsold').replaceChildren(...older.flatMap(r => [make('h4', '', 'Version ' + r.version + ' · ' + r.title), release(r)]));
+  $('newsold').hidden = true; $('newsmore').textContent = 'Earlier updates';
   $('news').style.display = 'flex';
 }
-$('newsok').onclick = () => { $('news').style.display = 'none'; store.set('seen', NEWS.version); };
+$('newsmore').onclick = () => { const open = $('newsold').hidden; $('newsold').hidden = !open; $('newsmore').textContent = open ? 'Hide earlier updates' : 'Earlier updates'; };
+$('newsok').onclick = () => { $('news').style.display = 'none'; store.set('seen', NEWS[0].version); };
 $('ver').onclick = showNews;
-if (+store.get('seen') !== NEWS.version) showNews();
+$('news').onclick = e => { if (e.target === $('news')) $('newsok').onclick(); };
+if (+store.get('seen') !== NEWS[0].version) showNews();
 setPlayIcon(); syncControls(); loop();
 if (native?.ready) native.ready();
