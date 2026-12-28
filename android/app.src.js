@@ -173,10 +173,12 @@ let current = null;
 function render() {
   if (!P.clips.length) { vx.fillStyle = '#000'; vx.fillRect(0, 0, view.width, view.height); return; }
   const [W, H] = outSize(540);
-  if (view.width !== W || view.height !== H) { view.width = W; view.height = H; }
   const i = itemAt(T), s = sources[i.c.src], local = clamp(T - i.start, 0, i.len - 1 / PFPS);
   const k = Math.min(i.p.times.length - 1, Math.floor(local * PFPS));
-  compose(vx, W, H, s, s.el.readyState >= 2 ? (c, ...a) => c.drawImage(s.el, ...a) : null, fxAt(i, k, local), T, fadeAt(i, local));
+  // med iskanjem obdrzi zadnjo sliko namesto crnega bliska
+  if (s.el.readyState < 2) return;
+  if (view.width !== W || view.height !== H) { view.width = W; view.height = H; }
+  compose(vx, W, H, s, (c, ...a) => c.drawImage(s.el, ...a), fxAt(i, k, local), T, fadeAt(i, local));
 }
 function seekSource() {
   const i = itemAt(T); if (!i) return;
@@ -475,8 +477,9 @@ $('file').onchange = async () => { const f = [...$('file').files]; $('file').val
 $('more').onchange = async () => { const f = [...$('more').files]; $('more').value = ''; stop(); await addFiles(f); };
 $('close').onclick = () => {
   if (busy) return;
+  if ($('smoothbox').style.display === 'flex') return closeSmooth();
   stop(); for (const s of sources) for (const v of [s.el, s.alt]) { v.removeAttribute('src'); v.load(); }
-  sources.length = 0; $('pool').innerHTML = ''; P = blank(); undoStack = []; redoStack = []; sel = null; T = 0; current = null; music = null;
+  sources.length = 0; $('pool').innerHTML = ''; proxy = null; player.removeAttribute('src'); P = blank(); undoStack = []; redoStack = []; sel = null; T = 0; current = null; music = null;
   syncControls(); openPanel(''); relayout(); document.body.classList.remove('open');
 };
 
@@ -732,8 +735,9 @@ function reader(s, c, times, rates, fps) {
     close: () => it?.return()
   };
 }
-async function exportVideo(only, suffix, label) {
-  const fps = +$('fps').value, [W, H] = outSize(+$('res').value);
+async function exportVideo(only, suffix, label, preview) {
+  const fps = preview ? 30 : +$('fps').value, [W, H] = outSize(preview ? 480 : +$('res').value), disk = !preview && native;
+  const verb = preview ? 'Preparing preview ' : 'Exporting ';
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
   const x = canvas.getContext('2d', {alpha: false});
   let song = null;
@@ -742,9 +746,9 @@ async function exportVideo(only, suffix, label) {
   const acodec = await getFirstEncodableAudioCodec(['aac', 'opus'], {numberOfChannels: 2, sampleRate: RATE});
   if (!vcodec) throw new Error('The phone can’t encode this size. Choose 720p.');
   const chunks = [];
-  if (native && !native.begin()) throw new Error('Can’t create the file.');
+  if (disk && !native.begin()) throw new Error('Can’t create the file.');
   const target = new StreamTarget(new WritableStream({write(c) {
-    if (native) { if (!native.write(c.position, b64(c.data))) throw new Error('Not enough storage.'); }
+    if (disk) { if (!native.write(c.position, b64(c.data))) throw new Error('Not enough storage.'); }
     else chunks.push({p: c.position, d: c.data.slice()});
   }}), {chunked: true, chunkSize: 1 << 20});
   const out = new Output({format: new Mp4OutputFormat({fastStart: false}), target});
@@ -792,18 +796,39 @@ async function exportVideo(only, suffix, label) {
           const smp = new AudioSample({data, format: 'f32-planar', numberOfChannels: 2, sampleRate: RATE, timestamp: samples / RATE});
           await as.add(smp); smp.close(); samples = end;
         }
-        if (k % 10 === 0) { $('prog').textContent = label + 'Exporting ' + Math.round(100 * frame / all) + ' %'; await new Promise(r => setTimeout(r)); }
+        if (k % 10 === 0) { $('prog').textContent = label + verb + Math.round(100 * frame / all) + ' %'; await new Promise(r => setTimeout(r)); }
       }
       last?.close(); await frames.return(); await sound.close();
     }
     await out.finalize();
-  } catch (e) { await out.cancel().catch(() => {}); native?.abort(); throw e; }
+  } catch (e) { await out.cancel().catch(() => {}); if (disk) native.abort(); throw e; }
   const name = 'KillReel_' + new Date().toISOString().replace(/\D/g, '').slice(0, 14) + suffix + '.mp4';
-  if (native) { const err = native.finish(name); if (err) throw new Error(err); return 'Saved to Gallery (Movies/KillReel): ' + name; }
+  if (disk) { const err = native.finish(name); if (err) throw new Error(err); return 'Saved to Gallery (Movies/KillReel): ' + name; }
   const buf = new Uint8Array(Math.max(...chunks.map(c => c.p + c.d.length))); chunks.forEach(c => buf.set(c.d, c.p));
+  if (preview) return new Blob([buf], {type: 'video/mp4'});
   window.result = new Blob([buf], {type: 'video/mp4'}); (window.results ||= []).push(window.result);
   return 'Exported (' + (buf.length / 1e6).toFixed(1) + ' MB)';
 }
+// gladek predogled: majhna kopija montaze, ki se predvaja kot en sam video
+let proxy = null;
+const player = $('player');
+function closeSmooth() { player.pause(); $('smoothbox').style.display = 'none'; }
+$('smoothclose').onclick = closeSmooth;
+$('smooth').onclick = async () => {
+  if (!P.clips.length || busy) return;
+  stop(); openPanel('');
+  const want = snap() + (music ? music.name : '');
+  if (proxy?.key !== want) {
+    work('Preparing preview...');
+    try {
+      const blob = await exportVideo(null, '', '', true);
+      if (proxy) URL.revokeObjectURL(proxy.url);
+      proxy = {key: want, url: URL.createObjectURL(blob)}; player.src = proxy.url;
+    } catch (e) { status('Error: ' + e.message); idle(); return seekSource(); }
+    idle(); seekSource();
+  }
+  $('smoothbox').style.display = 'flex'; player.currentTime = 0; player.play().catch(() => {});
+};
 $('go').onclick = () => { stop(); openPanel('export'); };
 $('start').onclick = async () => {
   openPanel(''); work('Preparing export...');
