@@ -11,7 +11,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // ---------------- projekt ----------------
 const sources = [];   // {file, name, el, input, vt, at, t0, dur, w, h, thumbs}
-const blank = () => ({clips: [], texts: [], moments: {}, format: 'orig', look: 'none', trans: 'none', zoom: false, slow: false, shake: false, mvol: 30, sfx: 'none', flash: false, mstart: 0, duck: false, mfade: true, sharp: 100, bright: 100, sat: 100, ramp: false, freeze: false, panx: 50, inset: null, insetPos: 'top'});
+const blank = () => ({game: '', clips: [], texts: [], moments: {}, format: 'orig', look: 'none', trans: 'none', zoom: false, slow: false, shake: false, mvol: 30, sfx: 'none', flash: false, mstart: 0, duck: false, mfade: true, sharp: 100, bright: 100, sat: 100, ramp: false, freeze: false, panx: 50, inset: null, insetPos: 'top'});
 let P = blank(), undoStack = [], redoStack = [], nextId = 1;
 let T = 0, playing = false, sel = null, pps = 40, busy = false, cancel = false, music = null;
 window.project = () => P;
@@ -476,7 +476,18 @@ async function addFiles(files) {
   save();
   if (fresh && wanted && sources.length && key() !== wanted) status('That is a different video, so this is a new project.');
   wanted = '';
+  if (fresh && sources.length) {
+    // ze urejen posnetek obdrzi svojo igro, da se delo ne pomesa
+    const done = Object.values(P.moments).some(m => m.length), g = done ? null : GAMES.find(g => g.id === pendingGame);
+    if (g) P.game = g.id;
+    else if (pendingGame && done && P.game && P.game !== pendingGame) status('This video already has a ' + GAMES.find(x => x.id === P.game).name + ' edit.');
+    pendingGame = '';
+    loadExamples();
+    $('killtitle').textContent = 'Kills' + (P.game ? ' · ' + GAMES.find(x => x.id === P.game).name : '');
+    if (g) { save(); if (examples.length) await $('find').onclick(); else { openPanel('kill'); status('Add a ' + g.name + ' kill banner once. It is saved for next time.'); } }
+  }
 }
+$('new').addEventListener('click', e => { if (e.target.id !== 'file') { pendingGame = ''; wanted = ''; } });
 $('file').onchange = async () => { const f = [...$('file').files]; $('file').value = ''; await addFiles(f); };
 $('more').onchange = async () => { const f = [...$('more').files]; $('more').value = ''; stop(); await addFiles(f); };
 $('close').onclick = () => {
@@ -485,7 +496,7 @@ $('close').onclick = () => {
   if ($('smoothbox').style.display === 'flex') return closeSmooth();
   stop(); save(); for (const s of sources) for (const v of [s.el, s.alt]) { v.removeAttribute('src'); v.load(); }
   sources.length = 0; $('pool').innerHTML = ''; proxy = null; player.removeAttribute('src'); P = blank(); undoStack = []; redoStack = []; sel = null; T = 0; current = null; music = null;
-  syncControls(); openPanel(''); relayout(); document.body.classList.remove('open'); showHome();
+  syncControls(); openPanel(''); relayout(); document.body.classList.remove('open'); loadExamples(); showHome();
 };
 
 // ---------------- analiza: kili, trenutki, samodejno ----------------
@@ -524,6 +535,11 @@ const TW = 64, TH = 32, VIEW = 960;
 let examples = [];
 try { examples = JSON.parse(store.get('examples') || '[]'); } catch (e) {}
 function viewCanvas(w, h) { const k = VIEW / Math.max(w, h), c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k); return c; }
+// vsaka igra ima svoje shranjene primere
+const GAMES = [{id: 'bs', name: 'Blood Strike', find: 'bloodstrike', short: 'BS'}, {id: 'pubg', name: 'PUBG Mobile', find: 'pubg', short: 'PG'}];
+const exKey = g => g ? 'examples:' + g : 'examples';
+function loadExamples() { try { examples = JSON.parse(store.get(exKey(P.game)) || '[]'); } catch (e) { examples = []; } showExamples(); }
+let pendingGame = '';
 const sigCanvas = Object.assign(document.createElement('canvas'), {width: TW, height: TH}), sigx = sigCanvas.getContext('2d', {willReadFrequently: true});
 // robovi izrezanega obmocja, normalizirani: napis ostane enak, tudi ko se ozadje spreminja
 function signature(source, r) {
@@ -573,12 +589,12 @@ $('pick').onclick = () => choose((full, rect) => {
     const sig = signature(full, rect);
     if (!sig) return status('Nothing distinct there, circle the kill banner.');
     examples.push({rect, sig: Array.from(sig, q => Math.round(q * 1e4) / 1e4)}); examples = examples.slice(-8);
-    store.set('examples', JSON.stringify(examples)); showExamples(); status('Example saved. Press Search.');
+    store.set(exKey(P.game), JSON.stringify(examples)); showExamples(); status('Example saved. Press Search.');
 });
 $('inset').onclick = () => choose((full, rect) => { commit(() => { P.inset = rect; if (P.format === 'orig' || P.format === 'h') P.format = 'v_blur'; }); syncControls(); status('That area is now enlarged on the video.'); });
 $('noinset').onclick = () => commit(() => P.inset = null);
 $('boxclose').onclick = () => $('box').style.display = 'none';
-$('forget').onclick = () => { examples = []; store.set('examples', '[]'); showExamples(); };
+$('forget').onclick = () => { examples = []; store.set(exKey(P.game), '[]'); showExamples(); };
 $('find').onclick = async () => {
   if (!examples.length) return status('Add at least one example first.');
   work('Searching for kills...');
@@ -733,7 +749,7 @@ function item(k, main) {
   words.append(make('b', '', m.name), make('em', '', m.clips ? m.clips + (m.clips === 1 ? ' clip · ' : ' clips · ') + mmss(m.dur) : ''));
   if (main) { const info = make('div', 'info'); info.append(words, make('span', '', '→')); box.append(pic, info, drop); }
   else box.append(pic, words, drop);
-  box.onclick = () => { wanted = k; status('Pick the same video again: ' + m.name); $('file').click(); };
+  box.onclick = () => { pendingGame = ''; wanted = k; status('Pick the same video again: ' + m.name); $('file').click(); };
   drop.onclick = e => {
     e.stopPropagation();
     if (!drop.classList.contains('sure')) { drop.classList.add('sure'); drop.textContent = 'Remove?'; setTimeout(() => { drop.classList.remove('sure'); drop.textContent = '✕'; }, 3000); return; }
@@ -741,7 +757,19 @@ function item(k, main) {
   };
   return box;
 }
+const icons = {};
+function gameTile(g) {
+  const box = make('button', 'game'), pic = make('div', 'gicon'), words = make('div', 'words');
+  icons[g.id] ||= native?.gameIcon?.(g.find) || '';
+  if (icons[g.id]) pic.style.backgroundImage = `url("${icons[g.id].replace(/"/g, '%22')}")`; else pic.textContent = g.short;
+  const n = readJSON(exKey(g.id), []).length;
+  words.append(make('b', '', g.name), make('em', '', n + (n === 1 ? ' banner' : ' banners')));
+  box.append(pic, words);
+  box.onclick = () => { pendingGame = g.id; wanted = ''; $('file').click(); };
+  return box;
+}
 function showHome() {
+  $('games').replaceChildren(...GAMES.map(gameTile));
   const [first, ...rest] = readJSON('projects', []);
   $('cont').replaceChildren(...first ? [item(first, true)] : []);
   $('recent').replaceChildren(...rest.map(k => item(k)));
@@ -913,6 +941,9 @@ window.updated = msg => { if (msg) status(msg); else location.reload(); };
 for (const b of document.querySelectorAll('.upd')) b.onclick = () => { if (!native?.update) return status('Updates work only in the app.'); status('Checking for updates...'); native.update(); };
 // okence "kaj je novega": enkrat po vsaki posodobitvi, spet s pritiskom na stevilko razlicice
 const NEWS = [
+  {version: 25, date: '28 Dec', title: 'Your games', items: [
+    ['new', 'Blood Strike and PUBG Mobile', 'Each has its own tile and saved kill banners. Pick one, pick a video, kills are searched.'],
+    ['new', 'Game icons', 'Taken from the games on your phone. Needs the new app file once.']]},
   {version: 24, date: '28 Dec', title: 'Small fix', items: [
     ['fixed', 'Plus button', 'It stays a clean plus while it spins.']]},
   {version: 23, date: '28 Dec', title: 'New home', items: [

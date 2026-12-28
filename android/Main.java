@@ -16,7 +16,7 @@ public class Main extends Activity {
     // novo ime repozitorija ima prednost, staro velja do preimenovanja
     private static final String[] SOURCES = {"https://raw.githubusercontent.com/lutalica773/killreel/main/",
         "https://raw.githubusercontent.com/lutalica773/claude-video/main/"};
-    private static final int WEB = 16;   // razlicica vgrajene strani
+    private static final int WEB = 25;   // razlicica vgrajene strani
     private WebView web;
     private ValueCallback<Uri[]> picker;
     private RandomAccessFile out;
@@ -87,6 +87,26 @@ public class Main extends Activity {
         });
     }
 
+    // ikona namescene igre: samo prikaz na tem telefonu
+    private String iconOf(String want) {
+        try {
+            android.content.pm.PackageManager pm = getPackageManager();
+            Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            for (android.content.pm.ResolveInfo app : pm.queryIntentActivities(main, 0)) {
+                String label = app.loadLabel(pm).toString().toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z]", "");
+                if (!label.contains(want)) continue;
+                android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(144, 144, android.graphics.Bitmap.Config.ARGB_8888);
+                android.graphics.drawable.Drawable icon = app.loadIcon(pm);
+                icon.setBounds(0, 0, 144, 144);
+                icon.draw(new android.graphics.Canvas(bmp));
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out);
+                return "data:image/png;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP);
+            }
+        } catch (Exception e) { return ""; }
+        return "";
+    }
+
     private File dir() { return new File(getFilesDir(), "web"); }
 
     private void touch(String name) {
@@ -128,6 +148,7 @@ public class Main extends Activity {
     }
 
     class Bridge {
+        @JavascriptInterface public String gameIcon(String name) { return iconOf(name); }
         @JavascriptInterface public void ready() {
             new File(dir(), "pending").delete();
             new File(dir(), "tried").delete();

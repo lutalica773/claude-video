@@ -59,10 +59,14 @@ style+='''
 #new .plus{flex:none;width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;transform-origin:50% 50%;transition:transform .25s cubic-bezier(.2,.8,.2,1)}
 #home #new:active{transform:scale(.96)}#new:active .plus{transform:rotate(90deg) scale(1.3)}
 .card{position:relative;flex:none;margin-top:14px;background:#1a1a1e;border-radius:14px;overflow:hidden}
-.card .pic{height:128px;background:#22262b center/cover}
+.card .pic{height:104px;background:#22262b center/cover}
 .card .info{display:flex;align-items:center;justify-content:space-between;padding:12px 14px}
 .card small{display:block;color:var(--ac);font-weight:700;letter-spacing:.1em;font-size:11px;margin-bottom:4px}
 #hub b{display:block;font-weight:700;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#hub em{display:block;font-style:normal;font-size:12px;color:#77757d;margin-top:2px}
+.sec{flex:none;margin:18px 0 8px;font-size:15px}#games{flex:none;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#hub .game{display:flex;align-items:center;gap:10px;min-width:0;background:#1a1a1e;border-radius:14px;padding:12px;text-align:left}
+.gicon{flex:none;width:52px;height:52px;border-radius:12px;background:#2a2a31 center/cover;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:17px;color:#99969f}
+.game b{font-size:14px}.game .words{overflow:hidden}
 #recenth{flex:none;margin:24px 0 2px;font-size:15px}
 .row-p{display:flex;gap:12px;align-items:center;padding:10px 0}.row-p .pic{flex:none;width:96px;height:54px;border-radius:6px;background:#22262b center/cover}
 .words{flex:1;min-width:0}.drop{flex:none;background:none;color:#77757d;font-size:18px;padding:10px 6px}.drop.sure{color:var(--ac);font-size:12px;font-weight:700}
@@ -82,7 +86,7 @@ svg=lambda k:f'<svg viewBox="0 0 24 24">{I[k]}</svg>'
 tool=lambda i,k,t:f'<button id={i}>{svg(k)}{t}</button>'
 tab=lambda p,k,t:f'<button data-p={p}>{svg(k)}{t}</button>'
 home=old[old.index('<div id=home>'):old.index('<p id=status>')].replace('accept="video/*">','accept="video/*" multiple>')
-def panel(name,title,body): return f'<div class="panel ed" id=p-{name}><button class=done>Done</button><h3>{title}</h3>{body}</div>\n'
+def panel(name,title,body): return f'<div class="panel ed" id=p-{name}><button class=done>Done</button><h3 id={name}title>{title}</h3>{body}</div>\n'
 opts=lambda o:''.join(f'<option value="{v}">{t}</option>' for v,t in o)
 panels=(panel('speed','Clip speed','<select id=speed class=wide>'+opts([(v,v+'×') for v in ['0.25','0.5','0.75','1','1.25','1.5','2','3']])+'</select>')
 +panel('volume','Clip volume','<input type=range id=vol min=0 max=200><p class=hint>0 mutes the clip. Above 100% is heard only in the export.</p>')
@@ -100,16 +104,16 @@ navs=('<nav class=ed id=nav-main>'+f'<label class=navfile>{svg("add")}Add<input 
  '<nav class=ed id=nav-clip hidden>'+tool('back','back','Back')+'<hr>'+tool('split2','split','Split')+tool('del','del','Delete')+tool('dup','dup','Copy')+tab('speed','speed','Speed')+tab('volume','volume','Volume')+tool('left','left','Earlier')+tool('right','right','Later')+'</nav>\n'
  '<nav class=ed id=nav-text hidden>'+tool('back2','back','Back')+'<hr>'+tool('tedit','text','Edit')+tool('tdup','dup','Copy')+tool('tdel','del','Delete')+'</nav>\n')
 style+='#bar #zin,#bar #zout{font-size:24px;line-height:1;padding:4px 10px}\nnav .navfile{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:66px;font-size:11px;padding:8px 4px;text-transform:uppercase;letter-spacing:.04em}'
-home=re.sub(r'version \d+','version 24',home)
-home=home.replace('<span>version 24</span>','<span id=ver>version 24</span>')
+home=re.sub(r'version \d+','version 25',home)
+home=home.replace('<span>version 25</span>','<span id=ver>version 25</span>')
 big='<svg class=bigscope viewBox="0 0 100 100"><g fill="none" stroke="#ff3b30" stroke-width="1.2"><circle cx="50" cy="50" r="34"/><path d="M50 4v30M50 66v30M4 50h30M66 50h30"/></g><circle cx="50" cy="50" r="3" fill="#ff3b30"/></svg>'
 mini=big.replace('class=bigscope','class=mini').replace('stroke-width="1.2"','stroke-width="7"')
-foot='<div class=foot><span class=ver>version 24</span><button class=upd>Check for updates</button></div>'
+foot='<div class=foot><span class=ver>version 25</span><button class=upd>Check for updates</button></div>'
 home=('<div id=home><section id=splash>'+big+'<div class=mark><h1>KILL<br><em>REEL</em></h1><p>Frag movies, made on your phone.</p></div>'
  '<button id=startbtn><span>Start editing</span><b>→</b></button>'+foot+'</section>'
  '<section id=hub hidden><header class=brand>'+mini+'<span>KillReel</span></header>'
  '<label id=new><svg class=plus viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/></svg><span>New project</span><input type=file id=file accept="video/*" multiple></label>'
- '<div id=cont></div><h3 id=recenth>Recent</h3><div id=recent></div>'+foot+'</section></div>')
+ '<h3 class=sec>Your games</h3><div id=games></div><div id=cont></div><h3 id=recenth>Recent</h3><div id=recent></div>'+foot+'</section></div>')
 page=('<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,user-scalable=no"><title>KillReel</title>\n<style>'+style+'</style>\n'
 '<header class=ed><button id=close aria-label="Close">'+svg('back')+'</button><button id=smooth>▶ Smooth preview</button><button id=go>Export</button></header>\n'+home+
 '<p id=status></p>\n<div id=stage class=ed><canvas id=view></canvas></div><div id=pool></div>\n'
