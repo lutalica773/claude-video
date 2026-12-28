@@ -459,6 +459,7 @@ async function thumbs(s) {
 let held = false;
 async function addFiles(files) {
   const fresh = !sources.length;
+  if (fresh) files = savedOrder(files);
   for (const f of files) {
     status('Opening ' + f.name + '...');
     try {
@@ -472,6 +473,9 @@ async function addFiles(files) {
   }
   held = false;
   for (const s of sources) if (!s.thumbs.length) await thumbs(s);
+  save();
+  if (fresh && wanted && sources.length && key() !== wanted) status('That is a different video, so this is a new project.');
+  wanted = '';
 }
 $('file').onchange = async () => { const f = [...$('file').files]; $('file').value = ''; await addFiles(f); };
 $('more').onchange = async () => { const f = [...$('more').files]; $('more').value = ''; stop(); await addFiles(f); };
@@ -479,9 +483,9 @@ $('close').onclick = () => {
   if (busy) return;
   if ($('news').style.display === 'flex') return $('newsok').onclick();
   if ($('smoothbox').style.display === 'flex') return closeSmooth();
-  stop(); for (const s of sources) for (const v of [s.el, s.alt]) { v.removeAttribute('src'); v.load(); }
+  stop(); save(); for (const s of sources) for (const v of [s.el, s.alt]) { v.removeAttribute('src'); v.load(); }
   sources.length = 0; $('pool').innerHTML = ''; proxy = null; player.removeAttribute('src'); P = blank(); undoStack = []; redoStack = []; sel = null; T = 0; current = null; music = null;
-  syncControls(); openPanel(''); relayout(); document.body.classList.remove('open');
+  syncControls(); openPanel(''); relayout(); document.body.classList.remove('open'); showHome();
 };
 
 // ---------------- analiza: kili, trenutki, samodejno ----------------
@@ -701,8 +705,59 @@ $('montage').onclick = async () => {
 
 // ---------------- shranjevanje dela ----------------
 const key = () => 'proj:' + sources.map(s => s.name + '/' + s.file.size).join('|');
-function save() { if (!held && sources.length && P.clips.length) { const k = key(); store.set(k, JSON.stringify(P)); const all = [k, ...JSON.parse(store.get('projects') || '[]').filter(x => x !== k)]; all.slice(8).forEach(x => store.set(x, '')); store.set('projects', JSON.stringify(all.slice(0, 8))); store.set('last', sources[0].name + ' · ' + P.clips.length + (P.clips.length === 1 ? ' clip' : ' clips')); showLast(); } }
-function showLast() { const t = store.get('last'); $('last').hidden = !t; $('last').textContent = 'Last edit: ' + t + '. Import it again to continue.'; }
+const readJSON = (k, d) => { try { return JSON.parse(store.get(k)) ?? d; } catch (e) { return d; } };
+function cover() {
+  const s = sources[P.clips[0].src];
+  if (s.el.readyState < 2) return s.thumbs[Math.floor(s.thumbs.length / 2)] || '';
+  const c = Object.assign(document.createElement('canvas'), {width: 360, height: 200}), k = Math.max(360 / s.w, 200 / s.h);
+  c.getContext('2d').drawImage(s.el, (360 - s.w * k) / 2, (200 - s.h * k) / 2, s.w * k, s.h * k);
+  return c.toDataURL('image/jpeg', .6);
+}
+function save() {
+  if (held || !sources.length || !P.clips.length) return;
+  const k = key(), old = readJSON('meta:' + k, {});
+  store.set(k, JSON.stringify(P));
+  store.set('meta:' + k, JSON.stringify({name: sources[0].name.replace(/\.[^.]+$/, '') + (sources.length > 1 ? ' +' + (sources.length - 1) : ''), clips: P.clips.length, dur: layout.total, thumb: old.thumb || cover()}));
+  const all = [k, ...readJSON('projects', []).filter(x => x !== k)];
+  all.slice(8).forEach(x => { store.set(x, ''); store.set('meta:' + x, ''); });
+  store.set('projects', JSON.stringify(all.slice(0, 8)));
+}
+// domaci zaslon: zadnji projekt in ostali
+let wanted = '';
+const mmss = t => Math.floor(t / 60) + ':' + String(Math.round(t % 60)).padStart(2, '0');
+function item(k, main) {
+  const m = readJSON('meta:' + k, null) || {name: k.slice(5).split('/')[0]};
+  const box = make('div', main ? 'card' : 'row-p'), pic = make('div', 'pic'), words = make('div', 'words'), drop = make('button', 'drop', '✕');
+  if (m.thumb) pic.style.backgroundImage = `url(${m.thumb})`;
+  if (main) words.append(make('small', '', 'CONTINUE EDITING'));
+  words.append(make('b', '', m.name), make('em', '', m.clips ? m.clips + (m.clips === 1 ? ' clip · ' : ' clips · ') + mmss(m.dur) : ''));
+  if (main) { const info = make('div', 'info'); info.append(words, make('span', '', '→')); box.append(pic, info, drop); }
+  else box.append(pic, words, drop);
+  box.onclick = () => { wanted = k; status('Pick the same video again: ' + m.name); $('file').click(); };
+  drop.onclick = e => {
+    e.stopPropagation();
+    if (!drop.classList.contains('sure')) { drop.classList.add('sure'); drop.textContent = 'Remove?'; setTimeout(() => { drop.classList.remove('sure'); drop.textContent = '✕'; }, 3000); return; }
+    store.set(k, ''); store.set('meta:' + k, ''); store.set('projects', JSON.stringify(readJSON('projects', []).filter(x => x !== k))); showHome();
+  };
+  return box;
+}
+function showHome() {
+  const [first, ...rest] = readJSON('projects', []);
+  $('cont').replaceChildren(...first ? [item(first, true)] : []);
+  $('recent').replaceChildren(...rest.map(k => item(k)));
+  $('recenth').hidden = !rest.length;
+}
+$('startbtn').onclick = () => {
+  $('splash').classList.add('go');
+  setTimeout(() => { $('splash').hidden = true; $('hub').hidden = false; showHome(); }, 300);
+};
+// pri vec posnetkih jih odpri v istem vrstnem redu kot takrat, da se delo obnovi
+function savedOrder(files) {
+  const ids = files.map(f => f.name + '/' + f.size), same = readJSON('projects', []).find(k => k.slice(5).split('|').sort().join('|') === [...ids].sort().join('|'));
+  if (!same) return files;
+  return same.slice(5).split('|').map(id => files[ids.indexOf(id)]);
+}
+
 function recover() {
   try {
     const old = JSON.parse(store.get(key()) || 'null');
@@ -855,9 +910,13 @@ new MutationObserver(() => {
 
 // posodobitve
 window.updated = msg => { if (msg) status(msg); else location.reload(); };
-$('upd').onclick = () => { if (!native?.update) return status('Updates work only in the app.'); status('Checking for updates...'); native.update(); };
+for (const b of document.querySelectorAll('.upd')) b.onclick = () => { if (!native?.update) return status('Updates work only in the app.'); status('Checking for updates...'); native.update(); };
 // okence "kaj je novega": enkrat po vsaki posodobitvi, spet s pritiskom na stevilko razlicice
 const NEWS = [
+  {version: 23, date: '28 Dec', title: 'New home', items: [
+    ['new', 'Start screen', 'Tap Start editing and the scope locks on.'],
+    ['new', 'Continue editing', 'Your last project sits right on top, older ones under Recent.'],
+    ['better', 'New project button', 'With a little spin.']]},
   {version: 22, date: '28 Dec', title: 'Start screen', items: [
     ['better', 'New start screen', 'One big viewfinder to tap, and your last edit is remembered.']]},
   {version: 21, date: '28 Dec', title: 'Name', items: [
@@ -897,8 +956,8 @@ function showNews() {
 }
 $('newsmore').onclick = () => { const open = $('newsold').hidden; $('newsold').hidden = !open; $('newsmore').textContent = open ? 'Hide earlier updates' : 'Earlier updates'; };
 $('newsok').onclick = () => { $('news').style.display = 'none'; store.set('seen', NEWS[0].version); };
-$('ver').onclick = showNews;
+for (const v of document.querySelectorAll('.ver')) v.onclick = showNews;
 $('news').onclick = e => { if (e.target === $('news')) $('newsok').onclick(); };
 if (+store.get('seen') !== NEWS[0].version) showNews();
-setPlayIcon(); syncControls(); showLast(); loop();
+setPlayIcon(); syncControls(); loop();
 if (native?.ready) native.ready();
