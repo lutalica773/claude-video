@@ -104,11 +104,11 @@ navs=('<nav class=ed id=nav-main>'+f'<label class=navfile>{svg("add")}Add<input 
  '<nav class=ed id=nav-clip hidden>'+tool('back','back','Back')+'<hr>'+tool('split2','split','Split')+tool('del','del','Delete')+tool('dup','dup','Copy')+tab('speed','speed','Speed')+tab('volume','volume','Volume')+tool('left','left','Earlier')+tool('right','right','Later')+'</nav>\n'
  '<nav class=ed id=nav-text hidden>'+tool('back2','back','Back')+'<hr>'+tool('tedit','text','Edit')+tool('tdup','dup','Copy')+tool('tdel','del','Delete')+'</nav>\n')
 style+='#bar #zin,#bar #zout{font-size:24px;line-height:1;padding:4px 10px}\nnav .navfile{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:66px;font-size:11px;padding:8px 4px;text-transform:uppercase;letter-spacing:.04em}'
-home=re.sub(r'version \d+','version 25',home)
-home=home.replace('<span>version 25</span>','<span id=ver>version 25</span>')
+home=re.sub(r'version \d+','version 26',home)
+home=home.replace('<span>version 26</span>','<span id=ver>version 26</span>')
 big='<svg class=bigscope viewBox="0 0 100 100"><g fill="none" stroke="#ff3b30" stroke-width="1.2"><circle cx="50" cy="50" r="34"/><path d="M50 4v30M50 66v30M4 50h30M66 50h30"/></g><circle cx="50" cy="50" r="3" fill="#ff3b30"/></svg>'
 mini=big.replace('class=bigscope','class=mini').replace('stroke-width="1.2"','stroke-width="7"')
-foot='<div class=foot><span class=ver>version 25</span><button class=upd>Check for updates</button></div>'
+foot='<div class=foot><span class=ver>version 26</span><button class=upd>Check for updates</button></div>'
 home=('<div id=home><section id=splash>'+big+'<div class=mark><h1>KILL<br><em>REEL</em></h1><p>Frag movies, made on your phone.</p></div>'
  '<button id=startbtn><span>Start editing</span><b>→</b></button>'+foot+'</section>'
  '<section id=hub hidden><header class=brand>'+mini+'<span>KillReel</span></header>'
