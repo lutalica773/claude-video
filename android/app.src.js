@@ -854,5 +854,19 @@ new MutationObserver(() => {
 // posodobitve
 window.updated = msg => { if (msg) status(msg); else location.reload(); };
 $('upd').onclick = () => { if (!native?.update) return status('Updates work only in the app.'); status('Checking for updates...'); native.update(); };
+// okence "kaj je novega": enkrat po vsaki posodobitvi, spet s pritiskom na stevilko razlicice
+const NEWS = {version: 19, items: [
+  'Cuts kept stuttering? Tap "Smooth preview" at the top and watch your montage like a normal video.',
+  'No more black flash when jumping between clips.',
+  'This little window, so you know what changed.'
+]};
+function showNews() {
+  $('newsver').textContent = 'Version ' + NEWS.version;
+  $('newslist').replaceChildren(...NEWS.items.map(t => Object.assign(document.createElement('li'), {textContent: t})));
+  $('news').style.display = 'flex';
+}
+$('newsok').onclick = () => { $('news').style.display = 'none'; store.set('seen', NEWS.version); };
+$('ver').onclick = showNews;
+if (+store.get('seen') !== NEWS.version) showNews();
 setPlayIcon(); syncControls(); loop();
 if (native?.ready) native.ready();
